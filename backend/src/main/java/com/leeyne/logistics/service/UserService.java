@@ -1,10 +1,8 @@
 package com.leeyne.logistics.service;
 
-import com.leeyne.logistics.dto.PageResponse;
-import com.leeyne.logistics.dto.UserCreateRequest;
-import com.leeyne.logistics.dto.UserResponse;
-import com.leeyne.logistics.dto.UserUpdateRequest;
+import com.leeyne.logistics.dto.*;
 import com.leeyne.logistics.entity.User;
+import com.leeyne.logistics.entity.Warehouse;
 import com.leeyne.logistics.exception.BusinessException;
 import com.leeyne.logistics.exception.ErrorCode;
 import com.leeyne.logistics.mapper.UserMapper;
@@ -12,10 +10,12 @@ import com.leeyne.logistics.mapper.WarehouseMapper;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 
 @Service
 public class UserService {
@@ -177,5 +177,65 @@ public class UserService {
             throw new BusinessException(ErrorCode.USER_IDENTITY_CONFLICT, e);
         }
         return userMapper.getUserById(id);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public User updateUserStatus(Long id, UserStatusUpdateRequest request) {
+        User initial = getUserById(id);
+
+        // 锁仓库
+        Warehouse warehouse = null;
+
+        if (initial.getWarehouseId() != null) {
+            warehouse = warehouseMapper.getWarehouseByIdForUpdate(initial.getWarehouseId());
+        }
+
+        // 系统管理员跳过
+        if (warehouse == null) {
+            throw new BusinessException(ErrorCode.WAREHOUSE_NOT_FOUND);
+        }
+
+        // 锁目标用户
+        User user = userMapper.getUserByIdForUpdate(id);
+        if (user == null) {
+            throw new BusinessException(ErrorCode.USER_NOT_FOUND);
+        }
+
+        // 等待锁期间，用户可能已被修改，检查版本和仓库归属是否发生变化
+        if (!user.getVersion().equals(request.version())
+                || Objects.equals(initial.getWarehouseId(), user.getWarehouseId())) {
+            throw new BusinessException(ErrorCode.DATA_VERSION_CONFLICT);
+        }
+
+        if (Objects.equals(initial.getEnabled(), request.enabled())) {
+            return user;
+        }
+
+        // 启用要检查手机号是否被其他启用账号使用
+        if (request.enabled()
+                && userMapper.countByActivePhone(user.getPhone(),id) > 0) {
+            throw new BusinessException(ErrorCode.USER_IDENTITY_CONFLICT);
+        }
+
+        // 停用仓库管理员，则检查是否导致启用仓库无管理员
+        if (request.enabled()
+                && "warehouse_admin".equals(user.getRole())
+                && warehouse != null
+                && Boolean.TRUE.equals(warehouse.getEnabled())
+                && userMapper.countActivateWarehouseAdmins(warehouse.getId()) <= 1) {
+            throw new BusinessException(ErrorCode.WAREHOUSE_ADMIN_REQUIRED);
+        }
+
+        // 更新
+        try {
+            int row = userMapper.updateEnabled(id, request.enabled(), request.version());
+
+            if (row != 1) {
+                throw new BusinessException(ErrorCode.DATA_VERSION_CONFLICT);
+            }
+        } catch (DuplicateKeyException e) {
+            throw new BusinessException(ErrorCode.USER_IDENTITY_CONFLICT, e);
+        }
+        return getUserById(id);
     }
 }

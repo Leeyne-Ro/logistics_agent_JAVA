@@ -39,7 +39,8 @@ public class GlobalExceptionHandler {
 
             case WAREHOUSE_LOCATION_DUPLICATE,
                  DATA_VERSION_CONFLICT,
-                 USER_IDENTITY_CONFLICT -> HttpStatus.CONFLICT;    // 409
+                 USER_IDENTITY_CONFLICT,
+                 WAREHOUSE_ADMIN_REQUIRED -> HttpStatus.CONFLICT;    // 409
         };
 
         String message = messageSource.getMessage(errorCode.name(), null, locale);
