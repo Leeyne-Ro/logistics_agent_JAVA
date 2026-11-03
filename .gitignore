@@ -1,0 +1,21 @@
+# 系统和IDE
+.DS_Store
+.idea/
+.run/
+*.iml
+*.iws
+
+# 构建产物
+**/target/
+**/node_modules/
+**/dist/
+*.log
+
+# 本地配置和凭据
+.env
+.env.*
+!.env.example
+**/application-local.yml
+**/application-local.yaml
+
+/docs/

@@ -1,0 +1,74 @@
+package com.leeyne.logistics.exception;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.context.MessageSource;
+
+import java.util.Locale;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+@RestControllerAdvice
+public class GlobalExceptionHandler {
+
+    private final MessageSource messageSource;
+
+    public GlobalExceptionHandler(MessageSource messageSource) {
+        this.messageSource = messageSource;
+    }
+
+    @ExceptionHandler(BusinessException.class)
+    public ResponseEntity<ProblemDetail> handleBusinessException(BusinessException ex, Locale locale) {
+
+        ErrorCode errorCode = ex.getCode();
+
+        HttpStatus status = switch (errorCode) {
+            case INVALID_ARGUMENT,
+                 WAREHOUSE_ID_INVALID,
+                 PAGE_NUMBER_INVALID,
+                 PAGE_SIZE_INVALID,
+                 USER_ID_INVALID,
+                 USER_WAREHOUSE_INVALID -> HttpStatus.BAD_REQUEST;    // 400
+
+            case WAREHOUSE_NOT_FOUND,
+                 USER_NOT_FOUND -> HttpStatus.NOT_FOUND;   // 404
+
+            case WAREHOUSE_LOCATION_DUPLICATE,
+                 DATA_VERSION_CONFLICT,
+                 USER_IDENTITY_CONFLICT -> HttpStatus.CONFLICT;    // 409
+        };
+
+        String message = messageSource.getMessage(errorCode.name(), null, locale);
+
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, message);
+        problem.setProperty("errorCode", errorCode.name());
+
+        return  ResponseEntity.status(status).body(problem);
+    }
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<ProblemDetail> handleValidation(MethodArgumentNotValidException e, Locale locale) {
+
+        Map<String, String> errors = new LinkedHashMap<>();
+
+        e.getBindingResult().getFieldErrors().forEach(
+                err -> errors.putIfAbsent(
+                        err.getField(),
+                        err.getDefaultMessage() == null ? "参数不合法" : err.getDefaultMessage()
+                ));
+
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.BAD_REQUEST,
+                messageSource.getMessage("validation.failed", null, locale)
+        );
+
+        problem.setProperty("errorCode", ErrorCode.INVALID_ARGUMENT.name());
+        problem.setProperty("errors", errors);
+
+        return ResponseEntity.badRequest().body(problem);
+    }
+}

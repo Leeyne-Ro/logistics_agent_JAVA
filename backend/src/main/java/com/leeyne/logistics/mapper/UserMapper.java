@@ -1,0 +1,146 @@
+package com.leeyne.logistics.mapper;
+
+import com.leeyne.logistics.entity.User;
+import org.apache.ibatis.annotations.*;
+
+import java.util.List;
+
+@Mapper
+public interface UserMapper {
+
+    @Select("""
+            select id, username, name, phone, password_hash, role, warehouse_id, enabled, version, created_at, updated_at
+            from users
+            where id = #{id}
+            """)
+    User getUserById(@Param("id") Long id);
+
+    @Select("""
+            select id, username, name, phone, password_hash, role, warehouse_id, enabled, version, created_at, updated_at
+            from users
+            where username = #{username}
+            """)
+    User getUserByUsername(@Param("username") String username);     // 用于登录
+
+    @Insert("""
+            insert into users (username, name, phone, password_hash, role, warehouse_id, enabled, version, created_at, updated_at)
+            values (#{username}, #{name}, #{phone}, #{passwordHash}, #{role}, #{warehouseId}, 1, 1, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
+            """)
+    @Options(useGeneratedKeys = true, keyProperty = "id")
+    int insert(User user);
+
+    @Update("""
+            update users
+            set username = #{username}, name = #{name}, phone = #{phone},
+                version = version + 1, update_at = UTC_TIMESTAMP(6)
+            where id = #{id} and version = #{version}
+            """)
+    int updateUserInfo(User user);
+
+    @Update("""
+            update users 
+            set enabled = #{enabled}, version = version + 1, update_at = UTC_TIMESTAMP(6) 
+            where id = #{id} and version = #{version}
+            """)
+    int updateEnabled(
+            @Param("id") Long id,
+            @Param("enabled") Boolean enabled,
+            @Param("version") Integer version
+    );
+
+    @Select("""
+            <script>
+            select id, username, name, phone, role, warehouse_id, enabled, version, created_at, updated_at
+            from users
+            <where>
+                 <if test="keyword != null and keyword != ''">
+                    AND (
+                        username like concat('%', #{keyword}, '%')
+                        or name like concat('%', #{keyword}, '%')
+                        or phone like concat('%', #{keyword}, '%')
+                    )
+                 </if>
+                 <if test="role != null and role != ''">
+                    and role = #{role}
+                 </if>
+                 <if test="enabled != null">
+                    and enabled = #{enabled}
+                 </if>
+                 <if test="warehouseId != null">
+                    and warehouse_id = #{warehouseId}
+                 </if>
+            </where>
+            order by id desc
+            limit #{size} offset #{offset}
+            </script>
+            """)
+    List<User> selectPage(
+            @Param("keyword") String keyword,     // 搜索用户名、姓名或手机号
+            @Param("role") String role,        // 按角色筛选
+            @Param("enabled") Boolean enabled,    // 按启用状态筛选
+            @Param("warehouseId") Long warehouseId,   // 按所属仓库筛选
+            @Param("offset") long offset,
+            @Param("size") int size
+    );
+
+    @Select("""
+            <script>
+            select count(*) from users
+            <where>
+                 <if test="keyword != null and keyword != ''">
+                    AND (
+                        username like concat('%', #{keyword}, '%')
+                        or name like concat('%', #{keyword}, '%')
+                        or phone like concat('%', #{keyword}, '%')
+                    )
+                 </if>
+                 <if test="role != null and role != ''">
+                    and role = #{role}
+                 </if>
+                 <if test="enabled != null">
+                    and enabled = #{enabled}
+                 </if>
+                 <if test="warehouseId != null">
+                    and warehouse_id = #{warehouseId}
+                 </if>
+            </where>
+            </script>
+            """)
+    long countByCondition(
+            @Param("keyword") String keyword,     // 搜索用户名、姓名或手机号
+            @Param("role") String role,        // 按角色筛选
+            @Param("enabled") Boolean enabled,    // 按启用状态筛选
+            @Param("warehouseId") Long warehouseId   // 按所属仓库筛选
+    );
+
+    @Select("""
+            select count(*) from users 
+            where username = #{username} 
+            and (#{excludeId} is NULL or id != #{excludeId})
+            """)
+    long countByUsername(@Param("username") String username, @Param("excludeId") Long excludeId);
+
+    @Select("""
+            select count(*) from users 
+            where phone = #{phone} and enabled = 1
+            and (#{excludeId} is NULL or id != #{excludeId})
+            """)
+    long countByActivePhone(@Param("phone") String phone, @Param("excludeId") Long excludeId);
+
+    @Select("""
+            select count(*) from users 
+            where warehouse_id = #{warehouseId} and enabled = 1 and role = 'warehouse_admin'
+            """)
+    long countActivateWarehouseAdmins(@Param("warehouseId") Long warehouseId);
+
+    @Select("""
+        SELECT id, username, name, phone,
+               role, warehouse_id, enabled, version,
+               created_at, updated_at
+        FROM users
+        WHERE id = #{id}
+        FOR UPDATE
+        """)
+    User getUserByIdForUpdate(@Param("id") Long id);
+
+}

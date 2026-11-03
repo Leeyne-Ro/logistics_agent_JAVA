@@ -1,0 +1,35 @@
+server:
+  port: 8080
+  servlet:
+    context-path: "/api/v1"
+
+
+spring:
+  application:
+    name: backend
+
+  datasource:
+    url: "jdbc:mysql://127.0.0.1:3306/logistics_java?connectionTimeZone=UTC"
+    username: logistics_app
+    password: "${DB_PASSWORD}"
+    driver-class-name: com.mysql.cj.jdbc.Driver
+
+  messages:
+    basename: messages
+    encoding: UTF-8
+    fallback-to-system-locale: false
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    user: logistics_migrator
+    password: ${FLYWAY_DB_PASSWORD}
+    baseline-on-migrate: false
+    validate-on-migrate: true
+    clean-disabled: true
+
+
+mybatis:
+  configuration:
+    map-underscore-to-camel-case: true  # 数据库下划线字段映射为Java驼峰属性
+
