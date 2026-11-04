@@ -33,17 +33,25 @@ public class GlobalExceptionHandler {
                  PAGE_SIZE_INVALID,
                  USER_ID_INVALID,
                  USER_WAREHOUSE_INVALID,
-                 VEHICLE_ID_INVALID -> HttpStatus.BAD_REQUEST;    // 400
+                 VEHICLE_ID_INVALID,
+                 STORE_ID_INVALID,
+                 STORE_RECEIVE_WINDOW_INVALID,
+                 STORE_SERVICE_DURATION_EXCEEDS_WINDOW
+                    -> HttpStatus.BAD_REQUEST;    // 400
 
             case WAREHOUSE_NOT_FOUND,
                  USER_NOT_FOUND,
-                 VEHICLE_NOT_FOUND-> HttpStatus.NOT_FOUND;   // 404
+                 VEHICLE_NOT_FOUND,
+                 STORE_NOT_FOUND
+                    -> HttpStatus.NOT_FOUND;   // 404
 
             case WAREHOUSE_LOCATION_DUPLICATE,
                  DATA_VERSION_CONFLICT,
                  USER_IDENTITY_CONFLICT,
                  WAREHOUSE_ADMIN_REQUIRED,
-                 VEHICLE_PLATE_DUPLICATE -> HttpStatus.CONFLICT;    // 409
+                 VEHICLE_PLATE_DUPLICATE,
+                 STORE_LOCATION_DUPLICATE
+                    -> HttpStatus.CONFLICT;    // 409
         };
 
         String message = messageSource.getMessage(errorCode.name(), null, locale);
