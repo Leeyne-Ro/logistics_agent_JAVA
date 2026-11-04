@@ -1,5 +1,6 @@
 package com.leeyne.logistics.mapper;
 
+import com.leeyne.logistics.dto.query.UserQueryResult;
 import com.leeyne.logistics.entity.User;
 import org.apache.ibatis.annotations.*;
 
@@ -14,6 +15,14 @@ public interface UserMapper {
             where id = #{id}
             """)
     User getUserById(@Param("id") Long id);
+
+    @Select("""
+            select u.id, u.username, u.name, u.phone, u.role, u.warehouse_id, w.name as warehouse_name, u.enabled, u.version, u.created_at, u.updated_at
+            from users u
+            left join warehouses w on w.id = u.warehouse_id
+            where u.id = #{id}
+            """)
+    UserQueryResult getUserDetailById(@Param("id") Long id);
 
     @Select("""
             select id, username, name, phone, password_hash, role, warehouse_id, enabled, version, created_at, updated_at
@@ -50,31 +59,32 @@ public interface UserMapper {
 
     @Select("""
             <script>
-            select id, username, name, phone, role, warehouse_id, enabled, version, created_at, updated_at
-            from users
-            <where>
-                 <if test="keyword != null and keyword != ''">
-                    AND (
-                        username like concat('%', #{keyword}, '%')
-                        or name like concat('%', #{keyword}, '%')
-                        or phone like concat('%', #{keyword}, '%')
-                    )
-                 </if>
-                 <if test="role != null and role != ''">
-                    and role = #{role}
-                 </if>
-                 <if test="enabled != null">
-                    and enabled = #{enabled}
-                 </if>
-                 <if test="warehouseId != null">
-                    and warehouse_id = #{warehouseId}
-                 </if>
-            </where>
-            order by id desc
-            limit #{size} offset #{offset}
+                select u.id, u.username, u.name, u.phone, u.role, u.warehouse_id, w.name as warehouse_name, u.enabled, u.version, u.created_at, u.updated_at
+                from users u
+                left join warehouses w on w.id = u.warehouse_id
+                <where>
+                    <if test="keyword != null and keyword != ''">
+                        AND (
+                            u.username like CONCAT('%', #{keyword}, '%')
+                            or u.name like CONCAT('%', #{keyword}, '%')
+                            or u.phone like CONCAT('%', #{keyword}, '%')
+                        )
+                    </if>
+                    <if test="role != null and role != ''">
+                        and u.role = #{role}
+                    </if>
+                    <if test="enabled != null">
+                        and u.enabled = #{enabled}
+                    </if>
+                    <if test="warehouseId != null">
+                        and u.warehouse_id = #{warehouseId}
+                    </if>
+                </where>
+                order by u.id desc
+                limit #{size} offset #{offset}
             </script>
             """)
-    List<User> selectPage(
+    List<UserQueryResult> selectDetailPage(
             @Param("keyword") String keyword,     // 搜索用户名、姓名或手机号
             @Param("role") String role,        // 按角色筛选
             @Param("enabled") Boolean enabled,    // 按启用状态筛选

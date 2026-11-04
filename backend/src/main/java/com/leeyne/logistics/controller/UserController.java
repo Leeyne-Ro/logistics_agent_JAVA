@@ -26,7 +26,7 @@ public class UserController {
     @Operation(summary = "查询用户信息")
     @GetMapping("/users/{id}")
     public UserResponse getUserById(@PathVariable("id") Long id){
-        return UserResponse.from(userService.getUserById(id));
+        return UserResponse.from(userService.getUserDetailById(id));
     }
 
     @Operation(summary = "分页查询")
@@ -46,19 +46,22 @@ public class UserController {
     @PostMapping("/users")
     @ResponseStatus(HttpStatus.CREATED)
     public UserResponse createUser(@Valid @RequestBody UserCreateRequest request) {
-        return UserResponse.from(userService.createUser(request));
+        User user = userService.createUser(request);
+        return UserResponse.from(userService.getUserDetailById(user.getId()));
     }
 
     @Operation(summary = "修改用户信息")
     @PutMapping("/users/{id}")
     public UserResponse updateUser(@PathVariable Long id, @Valid @RequestBody UserUpdateRequest request) {
-        return UserResponse.from(userService.updateUser(id, request));
+        User user = userService.updateUser(id, request);
+        return UserResponse.from(userService.getUserDetailById(user.getId()));
     }
 
     @Operation(summary = "对用户进行启用/停用")
     @PatchMapping("/users/{id}/status")
     public UserResponse updateUserStatus(@PathVariable Long id, @Valid @RequestBody UserStatusUpdateRequest request) {
-        return UserResponse.from(userService.updateUserStatus(id, request));
+        User user = userService.updateUserStatus(id, request);
+        return UserResponse.from(userService.getUserDetailById(user.getId()));
     }
 
 }

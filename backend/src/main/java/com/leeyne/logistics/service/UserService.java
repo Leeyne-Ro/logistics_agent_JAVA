@@ -1,6 +1,7 @@
 package com.leeyne.logistics.service;
 
 import com.leeyne.logistics.dto.*;
+import com.leeyne.logistics.dto.query.UserQueryResult;
 import com.leeyne.logistics.entity.User;
 import com.leeyne.logistics.entity.Warehouse;
 import com.leeyne.logistics.exception.BusinessException;
@@ -44,6 +45,20 @@ public class UserService {
         return user;
     }
 
+    public UserQueryResult getUserDetailById(Long id) {
+        if (id == null || id <= 0){
+            throw new BusinessException(ErrorCode.USER_ID_INVALID);
+        }
+
+        UserQueryResult result = userMapper.getUserDetailById(id);
+
+        if (result == null){
+            throw new BusinessException(ErrorCode.USER_NOT_FOUND);
+        }
+
+        return result;
+    }
+
     @Transactional(readOnly = true)
     public PageResponse<UserResponse> getUserPage(
             String keyword, String role, Boolean enabled, Long warehouseId, int page, int size
@@ -66,7 +81,7 @@ public class UserService {
         long offset = (page - 1L) * size;
 
         long total = userMapper.countByCondition(searchKeyword, searchRole, enabled, warehouseId);
-        List<User> users = userMapper.selectPage(searchKeyword, searchRole, enabled, warehouseId, offset, size);
+        List<UserQueryResult> users = userMapper.selectDetailPage(searchKeyword, searchRole, enabled, warehouseId, offset, size);
 
         // 内部实体转换为响应 DTO
         List<UserResponse> records = users.stream().map(UserResponse::from).toList();

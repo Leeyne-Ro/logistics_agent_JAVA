@@ -65,16 +65,11 @@ public class WarehouseController {
         return WarehouseResponse.from(warehouseService.updateWarehouseInfo(id, request));
     }
 
-
-
-
-
     @Operation(summary = "启用或停用仓库")
     @PatchMapping("/warehouses/{id}/status")
     public WarehouseResponse updateWarehouseStatus(
             @PathVariable("id") Long id,
             @Valid @RequestBody WarehouseStatusUpdateRequest request) {
-        Warehouse warehouse = warehouseService.updateWarehouseStatus(id, request);
-        return WarehouseResponse.from(warehouse);
+        return WarehouseResponse.from(warehouseService.updateWarehouseStatus(id, request));
     }
 }
