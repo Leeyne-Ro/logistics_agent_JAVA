@@ -1,4 +1,4 @@
-package com.leeyne.logistics.dto;
+package com.leeyne.logistics.dto.response;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import com.leeyne.logistics.entity.Warehouse;

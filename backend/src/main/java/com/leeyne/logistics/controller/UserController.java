@@ -1,6 +1,10 @@
 package com.leeyne.logistics.controller;
 
-import com.leeyne.logistics.dto.*;
+import com.leeyne.logistics.dto.common.PageResponse;
+import com.leeyne.logistics.dto.request.UserCreateRequest;
+import com.leeyne.logistics.dto.request.UserStatusUpdateRequest;
+import com.leeyne.logistics.dto.request.UserUpdateRequest;
+import com.leeyne.logistics.dto.response.UserResponse;
 import com.leeyne.logistics.entity.User;
 import com.leeyne.logistics.service.UserService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -8,8 +12,6 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
-
-import java.beans.Transient;
 
 
 @Tag(name = "用户管理")

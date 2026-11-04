@@ -1,4 +1,4 @@
-package com.leeyne.logistics.dto;
+package com.leeyne.logistics.dto.response;
 
 import com.leeyne.logistics.dto.query.VehicleQueryResult;
 
@@ -7,6 +7,7 @@ import java.time.LocalDateTime;
 
 public record VehicleResponse(
         Long id,
+        String displayCode,
         String plateNumber,
         Long warehouseId,
         String warehouseName,
@@ -21,6 +22,7 @@ public record VehicleResponse(
     public static VehicleResponse from(VehicleQueryResult result) {
         return new VehicleResponse(
                 result.getId(),
+                "FAFUVH10389085405%04d".formatted(result.getId()),
                 result.getPlateNumber(),
                 result.getWarehouseId(),
                 result.getWarehouseName(),

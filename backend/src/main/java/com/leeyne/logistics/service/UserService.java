@@ -1,7 +1,11 @@
 package com.leeyne.logistics.service;
 
-import com.leeyne.logistics.dto.*;
+import com.leeyne.logistics.dto.common.PageResponse;
 import com.leeyne.logistics.dto.query.UserQueryResult;
+import com.leeyne.logistics.dto.request.UserCreateRequest;
+import com.leeyne.logistics.dto.request.UserStatusUpdateRequest;
+import com.leeyne.logistics.dto.request.UserUpdateRequest;
+import com.leeyne.logistics.dto.response.UserResponse;
 import com.leeyne.logistics.entity.User;
 import com.leeyne.logistics.entity.Warehouse;
 import com.leeyne.logistics.exception.BusinessException;
@@ -81,7 +85,7 @@ public class UserService {
         long offset = (page - 1L) * size;
 
         long total = userMapper.countByCondition(searchKeyword, searchRole, enabled, warehouseId);
-        List<UserQueryResult> users = userMapper.selectDetailPage(searchKeyword, searchRole, enabled, warehouseId, offset, size);
+        List<UserQueryResult> users = userMapper.selectPage(searchKeyword, searchRole, enabled, warehouseId, offset, size);
 
         // 内部实体转换为响应 DTO
         List<UserResponse> records = users.stream().map(UserResponse::from).toList();

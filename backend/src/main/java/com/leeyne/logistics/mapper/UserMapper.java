@@ -84,7 +84,7 @@ public interface UserMapper {
                 limit #{size} offset #{offset}
             </script>
             """)
-    List<UserQueryResult> selectDetailPage(
+    List<UserQueryResult> selectPage(
             @Param("keyword") String keyword,     // 搜索用户名、姓名或手机号
             @Param("role") String role,        // 按角色筛选
             @Param("enabled") Boolean enabled,    // 按启用状态筛选

@@ -1,4 +1,4 @@
-package com.leeyne.logistics.dto;
+package com.leeyne.logistics.dto.common;
 
 import java.util.List;
 

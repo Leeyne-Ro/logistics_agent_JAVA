@@ -8,13 +8,12 @@ import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
-import com.leeyne.logistics.dto.PageResponse;
-import com.leeyne.logistics.dto.WarehouseCreateRequest;
-import com.leeyne.logistics.dto.WarehouseUpdateRequest;
-import com.leeyne.logistics.dto.WarehouseStatusUpdateRequest;
-import com.leeyne.logistics.entity.Warehouse;
+import com.leeyne.logistics.dto.common.PageResponse;
+import com.leeyne.logistics.dto.request.WarehouseCreateRequest;
+import com.leeyne.logistics.dto.request.WarehouseUpdateRequest;
+import com.leeyne.logistics.dto.request.WarehouseStatusUpdateRequest;
 import com.leeyne.logistics.service.WarehouseService;
-import com.leeyne.logistics.dto.WarehouseResponse;
+import com.leeyne.logistics.dto.response.WarehouseResponse;
 
 @RestController
 @RequestMapping()

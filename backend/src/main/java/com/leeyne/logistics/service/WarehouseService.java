@@ -1,6 +1,10 @@
 package com.leeyne.logistics.service;
 
-import com.leeyne.logistics.dto.*;
+import com.leeyne.logistics.dto.common.PageResponse;
+import com.leeyne.logistics.dto.request.WarehouseCreateRequest;
+import com.leeyne.logistics.dto.request.WarehouseStatusUpdateRequest;
+import com.leeyne.logistics.dto.response.WarehouseResponse;
+import com.leeyne.logistics.dto.request.WarehouseUpdateRequest;
 import com.leeyne.logistics.entity.Warehouse;
 import com.leeyne.logistics.exception.BusinessException;
 import com.leeyne.logistics.exception.ErrorCode;
@@ -65,7 +69,10 @@ public class WarehouseService {
 
         // 4. 插入，处理并发请求引起的位置重复
         try {
-            warehouseMapper.insert(warehouse);
+            int row = warehouseMapper.insert(warehouse);
+            if (row != 1) {
+                throw new IllegalStateException("新增仓库异常");
+            }
         } catch (DuplicateKeyException e) {
             throw new BusinessException(ErrorCode.WAREHOUSE_LOCATION_DUPLICATE, e);
         }
