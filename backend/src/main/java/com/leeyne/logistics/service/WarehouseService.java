@@ -1,26 +1,28 @@
 package com.leeyne.logistics.service;
 
-import com.leeyne.logistics.dto.PageResponse;
-import com.leeyne.logistics.dto.WarehouseResponse;
-import com.leeyne.logistics.dto.WarehouseUpdateRequest;
+import com.leeyne.logistics.dto.*;
 import com.leeyne.logistics.entity.Warehouse;
 import com.leeyne.logistics.exception.BusinessException;
 import com.leeyne.logistics.exception.ErrorCode;
+import com.leeyne.logistics.mapper.UserMapper;
 import com.leeyne.logistics.mapper.WarehouseMapper;
-import com.leeyne.logistics.dto.WarehouseCreateRequest;
 
 import org.springframework.stereotype.Service;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Objects;
 
 @Service
 public class WarehouseService {
     private final WarehouseMapper warehouseMapper;
+    private final UserMapper userMapper;
 
-    public WarehouseService(WarehouseMapper warehouseMapper) {
+    public WarehouseService(WarehouseMapper warehouseMapper, UserMapper userMapper) {
         this.warehouseMapper = warehouseMapper;
+        this.userMapper = userMapper;
     }
 
     // 根据ID查询仓库
@@ -139,7 +141,7 @@ public class WarehouseService {
 
         // 4. 查询总数和当前页
         long total = warehouseMapper.countByCondition(keyword, enabled);
-        List<Warehouse> warehouses = warehouseMapper.selectPage(name, enabled, offset, size);
+        List<Warehouse> warehouses = warehouseMapper.selectPage(keyword, enabled, offset, size);
 
         // 5. 将实体转换为响应DTO
         List<WarehouseResponse> records = warehouses.stream().map(WarehouseResponse::from).toList();
@@ -149,5 +151,42 @@ public class WarehouseService {
 
         return new PageResponse<>(records, total, page, size, totalPages);
 
-    };
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Warehouse updateWarehouseStatus(Long id, WarehouseStatusUpdateRequest request) {
+
+        if (id == null || id<=0) {
+            throw new BusinessException(ErrorCode.WAREHOUSE_ID_INVALID);
+        }
+
+        Warehouse warehouse = warehouseMapper.getWarehouseByIdForUpdate(id);
+
+        if (warehouse == null) {
+            throw new BusinessException(ErrorCode.WAREHOUSE_NOT_FOUND);
+        }
+
+        if (!warehouse.getVersion().equals(request.version())) {
+            throw new BusinessException(ErrorCode.DATA_VERSION_CONFLICT);
+        }
+
+        if (Objects.equals(warehouse.getEnabled(), request.enabled())) {
+            return warehouse;
+        }
+
+        if (request.enabled()
+                && userMapper.countActivateWarehouseAdmins(id) < 1) {
+            throw new BusinessException(ErrorCode.WAREHOUSE_ADMIN_REQUIRED);
+        }
+
+        int rows = warehouseMapper.updateEnabled(
+                id, request.enabled(), request.version()
+        );
+
+        if (rows != 1) {
+            throw new BusinessException(ErrorCode.DATA_VERSION_CONFLICT);
+        }
+
+        return getWarehouseById(id);
+    }
 }

@@ -32,14 +32,14 @@ public interface UserMapper {
     @Update("""
             update users
             set username = #{username}, name = #{name}, phone = #{phone},
-                version = version + 1, update_at = UTC_TIMESTAMP(6)
+                version = version + 1, updated_at = UTC_TIMESTAMP(6)
             where id = #{id} and version = #{version}
             """)
     int updateUserInfo(User user);
 
     @Update("""
             update users 
-            set enabled = #{enabled}, version = version + 1, update_at = UTC_TIMESTAMP(6) 
+            set enabled = #{enabled}, version = version + 1, updated_at = UTC_TIMESTAMP(6) 
             where id = #{id} and version = #{version}
             """)
     int updateEnabled(

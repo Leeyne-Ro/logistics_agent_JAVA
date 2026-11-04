@@ -1,9 +1,6 @@
 package com.leeyne.logistics.controller;
 
-import com.leeyne.logistics.dto.PageResponse;
-import com.leeyne.logistics.dto.UserCreateRequest;
-import com.leeyne.logistics.dto.UserResponse;
-import com.leeyne.logistics.dto.UserUpdateRequest;
+import com.leeyne.logistics.dto.*;
 import com.leeyne.logistics.entity.User;
 import com.leeyne.logistics.service.UserService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -29,8 +26,7 @@ public class UserController {
     @Operation(summary = "查询用户信息")
     @GetMapping("/users/{id}")
     public UserResponse getUserById(@PathVariable("id") Long id){
-        User user = userService.getUserById(id);
-        return UserResponse.from(user);
+        return UserResponse.from(userService.getUserById(id));
     }
 
     @Operation(summary = "分页查询")
@@ -50,16 +46,19 @@ public class UserController {
     @PostMapping("/users")
     @ResponseStatus(HttpStatus.CREATED)
     public UserResponse createUser(@Valid @RequestBody UserCreateRequest request) {
-        User user = userService.createUser(request);
-        return UserResponse.from(user);
+        return UserResponse.from(userService.createUser(request));
     }
 
     @Operation(summary = "修改用户信息")
     @PutMapping("/users/{id}")
     public UserResponse updateUser(@PathVariable Long id, @Valid @RequestBody UserUpdateRequest request) {
-        User user = userService.updateUser(id, request);
-        return UserResponse.from(user);
+        return UserResponse.from(userService.updateUser(id, request));
     }
 
+    @Operation(summary = "对用户进行启用/停用")
+    @PatchMapping("/users/{id}/status")
+    public UserResponse updateUserStatus(@PathVariable Long id, @Valid @RequestBody UserStatusUpdateRequest request) {
+        return UserResponse.from(userService.updateUserStatus(id, request));
+    }
 
 }

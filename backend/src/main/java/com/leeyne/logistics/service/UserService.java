@@ -163,6 +163,7 @@ public class UserService {
         }
 
         User user = new User();
+        user.setId(id);
         user.setUsername(username);
         user.setName(name);
         user.setPhone(phone);
@@ -188,11 +189,11 @@ public class UserService {
 
         if (initial.getWarehouseId() != null) {
             warehouse = warehouseMapper.getWarehouseByIdForUpdate(initial.getWarehouseId());
-        }
 
-        // 系统管理员跳过
-        if (warehouse == null) {
-            throw new BusinessException(ErrorCode.WAREHOUSE_NOT_FOUND);
+            // 系统管理员跳过
+            if (warehouse == null) {
+                throw new BusinessException(ErrorCode.WAREHOUSE_NOT_FOUND);
+            }
         }
 
         // 锁目标用户
@@ -203,11 +204,11 @@ public class UserService {
 
         // 等待锁期间，用户可能已被修改，检查版本和仓库归属是否发生变化
         if (!user.getVersion().equals(request.version())
-                || Objects.equals(initial.getWarehouseId(), user.getWarehouseId())) {
+                || !Objects.equals(initial.getWarehouseId(), user.getWarehouseId())) {
             throw new BusinessException(ErrorCode.DATA_VERSION_CONFLICT);
         }
 
-        if (Objects.equals(initial.getEnabled(), request.enabled())) {
+        if (Objects.equals(user.getEnabled(), request.enabled())) {
             return user;
         }
 
@@ -218,7 +219,7 @@ public class UserService {
         }
 
         // 停用仓库管理员，则检查是否导致启用仓库无管理员
-        if (request.enabled()
+        if (!request.enabled()
                 && "warehouse_admin".equals(user.getRole())
                 && warehouse != null
                 && Boolean.TRUE.equals(warehouse.getEnabled())
