@@ -9,7 +9,6 @@ public record VehicleCreateRequest(
         @Size(max = 10, message = "{validation.text.max}")
         String plateNumber,
 
-        @NotNull(message = "{vehicle.warehouse.required}")
         @Positive(message = "{WAREHOUSE_ID_INVALID}")
         Long warehouseId,
 

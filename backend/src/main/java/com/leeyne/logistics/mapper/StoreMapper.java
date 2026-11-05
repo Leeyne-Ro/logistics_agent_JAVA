@@ -26,9 +26,9 @@ public interface StoreMapper {
     @Update("""
             update stores 
             set name = #{name}, address = #{address}, longitude = #{longitude}, latitude = #{latitude},
-                default_receive_start = #{default_receive_start}, default_receive_end = #{default_receive_end}, 
-                default_service_duration_seconds = #{default_service_duration_seconds}, 
-                remark = #{name}, version = version + 1, updated_at = UTC_TIMESTAMP(6)
+                default_receive_start = #{defaultReceiveStart}, default_receive_end = #{defaultReceiveEnd}, 
+                default_service_duration_seconds = #{defaultServiceDurationSeconds}, 
+                remark = #{remark}, version = version + 1, updated_at = UTC_TIMESTAMP(6)
             where id = #{id} and version = #{version}
             """)
     int updateStoreInfo(Store store);
@@ -90,6 +90,9 @@ public interface StoreMapper {
             @Param("latitude") BigDecimal latitude,
             @Param("excludeId") Long excludeId
     );
+
+    @Select("select * from stores where id = #{id} for update")
+    Store getStoreByIdForUpdate(@Param("id") Long id);
 
 
 }

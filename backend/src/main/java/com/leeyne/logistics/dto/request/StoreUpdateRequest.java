@@ -37,7 +37,7 @@ public record StoreUpdateRequest(
         @Max(value = 86399, message = "{validation.number.max}")
         Integer defaultServiceDurationSeconds,
 
-        @Size(max = 500, message = "{validation.text.max}")
+        @Size(max = 200, message = "{validation.text.max}")
         String remark,
 
         @NotNull(message = "{validation.version.required}")

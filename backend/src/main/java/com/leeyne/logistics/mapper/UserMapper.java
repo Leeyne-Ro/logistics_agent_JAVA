@@ -10,7 +10,7 @@ import java.util.List;
 public interface UserMapper {
 
     @Select("""
-            select id, username, name, phone, password_hash, role, warehouse_id, enabled, version, created_at, updated_at
+            select id, username, name, phone, password_hash, role, warehouse_id, enabled, version, auth_version, created_at, updated_at
             from users
             where id = #{id}
             """)
@@ -25,7 +25,7 @@ public interface UserMapper {
     UserQueryResult getUserDetailById(@Param("id") Long id);
 
     @Select("""
-            select id, username, name, phone, password_hash, role, warehouse_id, enabled, version, created_at, updated_at
+            select id, username, name, phone, password_hash, role, warehouse_id, enabled, version, auth_version, created_at, updated_at
             from users
             where username = #{username}
             """)
@@ -40,7 +40,11 @@ public interface UserMapper {
 
     @Update("""
             update users
-            set username = #{username}, name = #{name}, phone = #{phone},
+            set auth_version = CASE
+                    WHEN username <> #{username} THEN auth_version + 1
+                    ELSE auth_version
+                END,
+                username = #{username}, name = #{name}, phone = #{phone},
                 version = version + 1, updated_at = UTC_TIMESTAMP(6)
             where id = #{id} and version = #{version}
             """)
@@ -48,7 +52,7 @@ public interface UserMapper {
 
     @Update("""
             update users 
-            set enabled = #{enabled}, version = version + 1, updated_at = UTC_TIMESTAMP(6) 
+            set enabled = #{enabled}, auth_version = auth_version + 1, version = version + 1, updated_at = UTC_TIMESTAMP(6) 
             where id = #{id} and version = #{version}
             """)
     int updateEnabled(
@@ -144,13 +148,18 @@ public interface UserMapper {
     long countActivateWarehouseAdmins(@Param("warehouseId") Long warehouseId);
 
     @Select("""
-        SELECT id, username, name, phone,
-               role, warehouse_id, enabled, version,
-               created_at, updated_at
+        SELECT id, username, name, phone, password_hash, role, warehouse_id, enabled, version, auth_version, created_at, updated_at
         FROM users
         WHERE id = #{id}
         FOR UPDATE
         """)
     User getUserByIdForUpdate(@Param("id") Long id);
+
+    @Update("""
+        update users
+        set password_hash = #{passwordHash}, auth_version = auth_version + 1, version = version + 1, updated_at = UTC_TIMESTAMP(6)
+        where id = #{id} and version = #{version}
+        """)
+    int updatePassword(Long id, String passwordHash, Integer version);
 
 }

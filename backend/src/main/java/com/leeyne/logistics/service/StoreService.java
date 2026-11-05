@@ -2,26 +2,32 @@ package com.leeyne.logistics.service;
 
 import com.leeyne.logistics.dto.common.PageResponse;
 import com.leeyne.logistics.dto.request.StoreCreateRequest;
+import com.leeyne.logistics.dto.request.StoreStatusUpdateRequest;
 import com.leeyne.logistics.dto.request.StoreUpdateRequest;
 import com.leeyne.logistics.dto.response.StoreResponse;
 import com.leeyne.logistics.entity.Store;
 import com.leeyne.logistics.exception.BusinessException;
 import com.leeyne.logistics.exception.ErrorCode;
 import com.leeyne.logistics.mapper.StoreMapper;
+import com.leeyne.logistics.mapper.TaskMapper;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.LocalTime;
 import java.util.List;
+import java.util.Objects;
 
 @Service
 public class StoreService {
     private final StoreMapper storeMapper;
+    private final TaskMapper taskMapper;
 
-    public StoreService(StoreMapper storeMapper) {
+    public StoreService(StoreMapper storeMapper, TaskMapper taskMapper) {
         this.storeMapper = storeMapper;
+        this.taskMapper = taskMapper;
     }
 
     public Store getStoreById(Long id) {
@@ -55,6 +61,7 @@ public class StoreService {
         }
     }
 
+    @Transactional
     public Store createStore(StoreCreateRequest request) {
         validateDefaultReceiveWindow(request.defaultReceiveStart(), request.defaultReceiveEnd(), request.defaultServiceDurationSeconds());
 
@@ -150,6 +157,40 @@ public class StoreService {
         } catch (DuplicateKeyException e) {
             throw new BusinessException(ErrorCode.STORE_LOCATION_DUPLICATE, e);
         }
+        return getStoreById(id);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Store updateStoreStatus(Long id, StoreStatusUpdateRequest request) {
+
+        if (id == null || id <= 0) {
+            throw new BusinessException(ErrorCode.STORE_ID_INVALID);
+        }
+
+        Store store = storeMapper.getStoreByIdForUpdate(id);
+
+        if (store == null) {
+            throw new BusinessException(ErrorCode.STORE_NOT_FOUND);
+        }
+
+        if (!store.getVersion().equals(request.version())) {
+            throw new BusinessException(ErrorCode.DATA_VERSION_CONFLICT);
+        }
+
+        if (Objects.equals(store.getEnabled(), request.enabled())) {
+            return store;
+        }
+
+        if (!request.enabled() && taskMapper.countUnassignedByStoreId(id) > 0) {
+            throw new BusinessException(ErrorCode.STORE_HAS_UNASSIGNED_TASKS);
+        }
+
+        int rows = storeMapper.updateEnabled(id, request.enabled(), request.version());
+
+        if (rows != 1) {
+            throw new BusinessException(ErrorCode.DATA_VERSION_CONFLICT);
+        }
+
         return getStoreById(id);
     }
 

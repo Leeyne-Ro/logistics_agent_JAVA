@@ -36,7 +36,11 @@ public class GlobalExceptionHandler {
                  VEHICLE_ID_INVALID,
                  STORE_ID_INVALID,
                  STORE_RECEIVE_WINDOW_INVALID,
-                 STORE_SERVICE_DURATION_EXCEEDS_WINDOW
+                 STORE_SERVICE_DURATION_EXCEEDS_WINDOW,
+                 PASSWORD_OLD_INCORRECT,
+                 PASSWORD_CONFIRM_MISMATCH,
+                 PASSWORD_UNCHANGED,
+                 PASSWORD_TOO_LONG
                     -> HttpStatus.BAD_REQUEST;    // 400
 
             case WAREHOUSE_NOT_FOUND,
@@ -50,8 +54,13 @@ public class GlobalExceptionHandler {
                  USER_IDENTITY_CONFLICT,
                  WAREHOUSE_ADMIN_REQUIRED,
                  VEHICLE_PLATE_DUPLICATE,
-                 STORE_LOCATION_DUPLICATE
+                 STORE_LOCATION_DUPLICATE,
+                 STORE_HAS_UNASSIGNED_TASKS
                     -> HttpStatus.CONFLICT;    // 409
+
+            case AUTHENTICATION_REQUIRED, LOGIN_FAILED -> HttpStatus.UNAUTHORIZED;      // 401
+
+            case ACCESS_DENIED, CSRF_INVALID -> HttpStatus.FORBIDDEN;
         };
 
         String message = messageSource.getMessage(errorCode.name(), null, locale);

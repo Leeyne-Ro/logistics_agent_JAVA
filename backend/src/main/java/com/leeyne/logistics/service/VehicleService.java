@@ -11,6 +11,8 @@ import com.leeyne.logistics.exception.BusinessException;
 import com.leeyne.logistics.exception.ErrorCode;
 import com.leeyne.logistics.mapper.VehicleMapper;
 import com.leeyne.logistics.mapper.WarehouseMapper;
+import com.leeyne.logistics.security.CurrentAccount;
+import com.leeyne.logistics.security.LoginUser;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,10 +25,12 @@ import java.util.Objects;
 public class VehicleService {
     private final VehicleMapper vehicleMapper;
     private final WarehouseMapper warehouseMapper;
+    private final CurrentAccount currentAccount;
 
-    public VehicleService(VehicleMapper vehicleMapper, WarehouseMapper warehouseMapper) {
+    public VehicleService(VehicleMapper vehicleMapper, WarehouseMapper warehouseMapper, CurrentAccount currentAccount) {
         this.vehicleMapper = vehicleMapper;
         this.warehouseMapper = warehouseMapper;
+        this.currentAccount = currentAccount;
     }
 
     public VehicleQueryResult getVehicleDetailById(Long id) {
@@ -39,14 +43,36 @@ public class VehicleService {
         if (result == null) {
             throw new BusinessException(ErrorCode.VEHICLE_NOT_FOUND);
         }
+        checkVehicleManagementPermission(result.getWarehouseId());
 
         return result;
     }
 
     @Transactional
     public VehicleQueryResult createVehicle(VehicleCreateRequest request) {
+
+        LoginUser loginUser = currentAccount.getLoginUser();
+        Long targetWarehouseId;
+
+        if ("system_admin".equals(loginUser.getRole())) {
+            targetWarehouseId = request.warehouseId();
+        } else if ("warehouse_admin".equals(loginUser.getRole()) && loginUser.getWarehouseId() != null) {
+
+            if (request.warehouseId() != null && !request.warehouseId().equals(loginUser.getWarehouseId())) {
+                throw new BusinessException(ErrorCode.ACCESS_DENIED);
+            }
+
+            targetWarehouseId = loginUser.getWarehouseId();
+        } else {
+            throw new BusinessException(ErrorCode.ACCESS_DENIED);
+        }
+
+        if (targetWarehouseId == null || targetWarehouseId <= 0) {
+            throw new BusinessException(ErrorCode.WAREHOUSE_ID_INVALID);
+        }
+
         // 检查所属仓库
-        if (warehouseMapper.getWarehouseById(request.warehouseId()) == null) {
+        if (warehouseMapper.getWarehouseById(targetWarehouseId) == null) {
             throw new BusinessException(ErrorCode.WAREHOUSE_NOT_FOUND);
         }
 
@@ -58,7 +84,7 @@ public class VehicleService {
 
         Vehicle vehicle = new Vehicle();
         vehicle.setPlateNumber(plateNumber);
-        vehicle.setWarehouseId(request.warehouseId());
+        vehicle.setWarehouseId(targetWarehouseId);
         vehicle.setCapacityVolumeM3(request.capacityVolumeM3());
         vehicle.setCapacityWeightKg(request.capacityWeightKg());
         vehicle.setRemark(request.remark());
@@ -94,13 +120,28 @@ public class VehicleService {
             throw new BusinessException(ErrorCode.WAREHOUSE_ID_INVALID);
         }
 
+        LoginUser loginUser = currentAccount.getLoginUser();
+        Long queryWarehouseId;
+
+        if ("system_admin".equals(loginUser.getRole())) {
+            queryWarehouseId = warehouseId;
+        } else if ("warehouse_admin".equals(loginUser.getRole()) && loginUser.getWarehouseId() != null) {
+
+            if (warehouseId != null && !warehouseId.equals(loginUser.getWarehouseId())) {
+                throw new BusinessException(ErrorCode.ACCESS_DENIED);
+            }
+
+            queryWarehouseId = loginUser.getWarehouseId();
+        } else {
+            throw new BusinessException(ErrorCode.ACCESS_DENIED);
+        }
+
         String keyword = plateNumber == null ? null : plateNumber.strip().toUpperCase(Locale.ROOT);
 
         long offset = (page - 1L) * size;
+        long total = vehicleMapper.countByCondition(keyword, queryWarehouseId, enabled);
 
-        long total = vehicleMapper.countByCondition(keyword, warehouseId, enabled);
-
-        List<VehicleQueryResult> vehicles = vehicleMapper.selectPage(keyword, warehouseId, enabled, offset, size);
+        List<VehicleQueryResult> vehicles = vehicleMapper.selectPage(keyword, queryWarehouseId, enabled, offset, size);
 
         List<VehicleResponse> records = vehicles.stream().map(VehicleResponse::from).toList();
 
@@ -120,6 +161,7 @@ public class VehicleService {
         if (existing == null) {
             throw new BusinessException(ErrorCode.VEHICLE_NOT_FOUND);
         }
+        checkVehicleManagementPermission(existing.getWarehouseId());
 
         if (!existing.getVersion().equals(request.version())) {
             throw new BusinessException(ErrorCode.DATA_VERSION_CONFLICT);
@@ -163,6 +205,7 @@ public class VehicleService {
         if (vehicle == null) {
             throw new BusinessException(ErrorCode.VEHICLE_NOT_FOUND);
         }
+        checkVehicleManagementPermission(vehicle.getWarehouseId());
 
         if (!vehicle.getVersion().equals(request.version())) {
             throw new BusinessException(ErrorCode.DATA_VERSION_CONFLICT);
@@ -181,6 +224,18 @@ public class VehicleService {
         return getVehicleDetailById(id);
     }
 
+    private void checkVehicleManagementPermission(Long warehouseId) {
+        LoginUser loginUser = currentAccount.getLoginUser();
 
+        if ("system_admin".equals(loginUser.getRole())) return;
+
+        if ("warehouse_admin".equals(loginUser.getRole())
+                && loginUser.getWarehouseId() != null
+                && Objects.equals(loginUser.getWarehouseId(), warehouseId)) {
+            return;
+        }
+
+        throw new BusinessException(ErrorCode.ACCESS_DENIED);
+    }
 
 }

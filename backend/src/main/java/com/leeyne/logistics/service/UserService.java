@@ -3,6 +3,7 @@ package com.leeyne.logistics.service;
 import com.leeyne.logistics.dto.common.PageResponse;
 import com.leeyne.logistics.dto.query.UserQueryResult;
 import com.leeyne.logistics.dto.request.UserCreateRequest;
+import com.leeyne.logistics.dto.request.UserPasswordResetRequest;
 import com.leeyne.logistics.dto.request.UserStatusUpdateRequest;
 import com.leeyne.logistics.dto.request.UserUpdateRequest;
 import com.leeyne.logistics.dto.response.UserResponse;
@@ -12,6 +13,8 @@ import com.leeyne.logistics.exception.BusinessException;
 import com.leeyne.logistics.exception.ErrorCode;
 import com.leeyne.logistics.mapper.UserMapper;
 import com.leeyne.logistics.mapper.WarehouseMapper;
+import com.leeyne.logistics.security.CurrentAccount;
+import com.leeyne.logistics.security.LoginUser;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -28,11 +31,13 @@ public class UserService {
     public final UserMapper userMapper;
     public final WarehouseMapper warehouseMapper;
     public final PasswordEncoder passwordEncoder;
+    public final CurrentAccount currentAccount;
 
-    public UserService(UserMapper userMapper, WarehouseMapper warehouseMapper, PasswordEncoder passwordEncoder) {
+    public UserService(UserMapper userMapper, WarehouseMapper warehouseMapper, PasswordEncoder passwordEncoder, CurrentAccount currentAccount) {
         this.userMapper = userMapper;
         this.warehouseMapper = warehouseMapper;
         this.passwordEncoder = passwordEncoder;
+        this.currentAccount = currentAccount;
     }
 
     public User getUserById(Long id) {
@@ -60,6 +65,19 @@ public class UserService {
             throw new BusinessException(ErrorCode.USER_NOT_FOUND);
         }
 
+        LoginUser loginUser = currentAccount.getLoginUser();
+
+        boolean isSystemAdmin = "system_admin".equals(loginUser.getRole());
+        boolean isSelf = Objects.equals(loginUser.getId(), result.getId());
+
+        boolean isOwnWarehouseAdmin = "warehouse_admin".equals(loginUser.getRole())
+                && loginUser.getWarehouseId() != null
+                && Objects.equals(loginUser.getWarehouseId(), result.getWarehouseId());
+
+        if (!isSystemAdmin && !isSelf && !isOwnWarehouseAdmin) {
+            throw new BusinessException(ErrorCode.ACCESS_DENIED);
+        }
+
         return result;
     }
 
@@ -79,13 +97,29 @@ public class UserService {
             throw new BusinessException(ErrorCode.WAREHOUSE_ID_INVALID);
         }
 
+        LoginUser loginUser = currentAccount.getLoginUser();
+        Long queryWarehouseId;
+
+        if ("system_admin".equals(loginUser.getRole())) {
+            queryWarehouseId = warehouseId;
+        } else if ("warehouse_admin".equals(loginUser.getRole()) && loginUser.getWarehouseId() != null) {
+
+            if (warehouseId != null && !warehouseId.equals(loginUser.getWarehouseId())) {
+                throw new BusinessException(ErrorCode.ACCESS_DENIED);
+            }
+
+            queryWarehouseId = loginUser.getWarehouseId();
+        } else {
+            throw new BusinessException(ErrorCode.ACCESS_DENIED);
+        }
+
         String searchKeyword = keyword == null ? null : keyword.strip();
         String searchRole = role == null ? null : role.strip();
 
         long offset = (page - 1L) * size;
 
-        long total = userMapper.countByCondition(searchKeyword, searchRole, enabled, warehouseId);
-        List<UserQueryResult> users = userMapper.selectPage(searchKeyword, searchRole, enabled, warehouseId, offset, size);
+        long total = userMapper.countByCondition(searchKeyword, searchRole, enabled, queryWarehouseId);
+        List<UserQueryResult> users = userMapper.selectPage(searchKeyword, searchRole, enabled, queryWarehouseId, offset, size);
 
         // 内部实体转换为响应 DTO
         List<UserResponse> records = users.stream().map(UserResponse::from).toList();
@@ -122,12 +156,32 @@ public class UserService {
     @Transactional
     public User createUser(UserCreateRequest request) {
 
+        LoginUser loginUser = currentAccount.getLoginUser();
+        Long targetWarehouseId;     // 新用户最终所属的仓库
+
+        if ("system_admin".equals(loginUser.getRole())) {
+            targetWarehouseId = request.warehouseId();      // 系统管理员使用请求中的仓库
+        } else if ("warehouse_admin".equals(loginUser.getRole()) && loginUser.getWarehouseId() != null) {
+
+            if (!List.of("warehouse_admin", "dispatcher", "driver").contains(request.role())) {     // 限制可创建的角色
+                throw new BusinessException(ErrorCode.ACCESS_DENIED);
+            }
+
+            if (request.warehouseId() != null && !request.warehouseId().equals(loginUser.getWarehouseId())) {       // 检查请求是否试图指定其他仓库
+                throw new BusinessException(ErrorCode.ACCESS_DENIED);
+            }
+
+            targetWarehouseId = loginUser.getWarehouseId();
+        } else {
+            throw new BusinessException(ErrorCode.ACCESS_DENIED);
+        }
+
         // 用户名统一小写，姓名和手机号去除首尾空白
         String username = request.username().strip().toLowerCase(Locale.ROOT);
         String name = request.name().strip();
         String phone = request.phone().strip();
 
-        validateWarehouseAssignment(request.role(), request.warehouseId());
+        validateWarehouseAssignment(request.role(), targetWarehouseId);
 
         // 分别检查用户名和启用手机号是否重复
         if (userMapper.countByUsername(username, null) > 0) {
@@ -143,7 +197,7 @@ public class UserService {
         user.setPhone(phone);
         user.setPasswordHash(passwordEncoder.encode("123456"));
         user.setRole(request.role());
-        user.setWarehouseId(request.warehouseId());
+        user.setWarehouseId(targetWarehouseId);
 
         try {
             int row = userMapper.insert(user);
@@ -161,6 +215,8 @@ public class UserService {
     @Transactional
     public User updateUser(Long id, UserUpdateRequest request) {
         User existing = getUserById(id);
+
+        checkUserManagementPermission(existing);
 
         if (!existing.getVersion().equals(request.version())) {
             throw new BusinessException(ErrorCode.DATA_VERSION_CONFLICT);
@@ -203,8 +259,9 @@ public class UserService {
     public User updateUserStatus(Long id, UserStatusUpdateRequest request) {
         User initial = getUserById(id);
 
-        // 锁仓库
-        Warehouse warehouse = null;
+        checkUserManagementPermission(initial);
+
+        Warehouse warehouse = null;     // 锁仓库
 
         if (initial.getWarehouseId() != null) {
             warehouse = warehouseMapper.getWarehouseByIdForUpdate(initial.getWarehouseId());
@@ -215,10 +272,17 @@ public class UserService {
             }
         }
 
-        // 锁目标用户
-        User user = userMapper.getUserByIdForUpdate(id);
+        User user = userMapper.getUserByIdForUpdate(id);        // 锁目标用户
         if (user == null) {
             throw new BusinessException(ErrorCode.USER_NOT_FOUND);
+        }
+
+        checkUserManagementPermission(user);
+
+        LoginUser loginUser = currentAccount.getLoginUser();
+
+        if (!request.enabled() && Objects.equals(loginUser.getId(), user.getId())) {    // 禁止停用自己
+            throw new BusinessException(ErrorCode.ACCESS_DENIED);
         }
 
         // 等待锁期间，用户可能已被修改，检查版本和仓库归属是否发生变化
@@ -257,5 +321,60 @@ public class UserService {
             throw new BusinessException(ErrorCode.USER_IDENTITY_CONFLICT, e);
         }
         return getUserById(id);
+    }
+
+    // 检查用户管理的权限
+    public void checkUserManagementPermission(User user) {
+        LoginUser loginUser = currentAccount.getLoginUser();
+
+        // 系统管理员可以管理所有用户
+        if ("system_admin".equals(loginUser.getRole())) return;
+
+        // 仓库管理员只能管理自己仓库的 非系统管理员 账号
+        if ("warehouse_admin".equals(loginUser.getRole())
+                && loginUser.getWarehouseId() != null
+                && Objects.equals(loginUser.getWarehouseId(), user.getWarehouseId())
+                && !"system_admin".equals(user.getRole())) {
+            return;
+        }
+
+        throw new BusinessException(ErrorCode.ACCESS_DENIED);
+    }
+
+    @Transactional
+    public void resetPassword(Long id, UserPasswordResetRequest request) {
+
+        if (id == null || id <= 0) {
+            throw new BusinessException(ErrorCode.USER_ID_INVALID);
+        }
+
+        LoginUser loginUser = currentAccount.getLoginUser();
+
+        if (Objects.equals(loginUser.getId(), id)) {
+            throw new BusinessException(ErrorCode.ACCESS_DENIED);
+        }
+        User user = userMapper.getUserByIdForUpdate(id);
+
+        if (user == null) {
+            throw new BusinessException(ErrorCode.USER_NOT_FOUND);
+        }
+
+        checkUserManagementPermission(user);
+
+        if (!Objects.equals(user.getVersion(), request.version())) {
+            throw new BusinessException(ErrorCode.DATA_VERSION_CONFLICT);
+        }
+
+        String passwordHash = passwordEncoder.encode("123456");
+
+        int rows = userMapper.updatePassword(
+                user.getId(),
+                passwordHash,
+                user.getVersion()
+        );
+
+        if (rows != 1) {
+            throw new BusinessException(ErrorCode.DATA_VERSION_CONFLICT);
+        }
     }
 }

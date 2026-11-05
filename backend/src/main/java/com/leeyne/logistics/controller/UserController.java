@@ -2,6 +2,7 @@ package com.leeyne.logistics.controller;
 
 import com.leeyne.logistics.dto.common.PageResponse;
 import com.leeyne.logistics.dto.request.UserCreateRequest;
+import com.leeyne.logistics.dto.request.UserPasswordResetRequest;
 import com.leeyne.logistics.dto.request.UserStatusUpdateRequest;
 import com.leeyne.logistics.dto.request.UserUpdateRequest;
 import com.leeyne.logistics.dto.response.UserResponse;
@@ -64,6 +65,13 @@ public class UserController {
     public UserResponse updateUserStatus(@PathVariable Long id, @Valid @RequestBody UserStatusUpdateRequest request) {
         User user = userService.updateUserStatus(id, request);
         return UserResponse.from(userService.getUserDetailById(user.getId()));
+    }
+
+    @Operation(summary = "管理员重置用户密码")
+    @PostMapping("/users/{id}/password/reset")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void resetPassword(@PathVariable("id") Long id, @Valid @RequestBody UserPasswordResetRequest request) {
+        userService.resetPassword(id, request);
     }
 
 }

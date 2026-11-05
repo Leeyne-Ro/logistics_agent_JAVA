@@ -12,11 +12,20 @@ public class User {
     private Long warehouseId;
     private Boolean enabled;
     private Integer version;
+    private Integer authVersion;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
     public Long getId() {
         return id;
+    }
+
+    public Integer getAuthVersion() {
+        return authVersion;
+    }
+
+    public void setAuthVersion(Integer authVersion) {
+        this.authVersion = authVersion;
     }
 
     public void setId(Long id) {

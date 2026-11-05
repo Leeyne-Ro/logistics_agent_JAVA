@@ -2,6 +2,7 @@ package com.leeyne.logistics.controller;
 
 import com.leeyne.logistics.dto.common.PageResponse;
 import com.leeyne.logistics.dto.request.StoreCreateRequest;
+import com.leeyne.logistics.dto.request.StoreStatusUpdateRequest;
 import com.leeyne.logistics.dto.request.StoreUpdateRequest;
 import com.leeyne.logistics.dto.response.StoreResponse;
 import com.leeyne.logistics.service.StoreService;
@@ -48,6 +49,12 @@ public class StoreController {
     @PutMapping("/stores/{id}")
     public StoreResponse updateStore(@PathVariable("id") Long id, @Valid @RequestBody StoreUpdateRequest request) {
         return StoreResponse.from(storeService.updateStore(id, request));
+    }
+
+    @Operation(summary = "启用或停用门店")
+    @PatchMapping("/stores/{id}/status")
+    public StoreResponse updateStoreStatus(@PathVariable("id") Long id, @Valid @RequestBody StoreStatusUpdateRequest request) {
+        return StoreResponse.from(storeService.updateStoreStatus(id, request));
     }
 
 }
