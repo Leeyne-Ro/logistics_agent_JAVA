@@ -7,6 +7,7 @@ import java.time.LocalDateTime;
 public class Task {
     private Long id;
     private Long warehouseId;
+    private String warehouseName;
     private Long storeId;
     private LocalDate businessDate;
     private String externalTaskNo;
@@ -28,6 +29,8 @@ public class Task {
     private String cancelReason;
     private String cancelledFromStatus;
     private Long cancelledBy;
+    private String cancelledByUsername;
+    private String cancelledByName;
     private LocalDateTime cancelledAt;
 
     private Long createdBy;
@@ -35,6 +38,13 @@ public class Task {
     private Integer version;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
+
+    public boolean canDelete() {
+        boolean cancelledBeforeAssignment = "cancelled".equals(status)
+                && ("pending_ready".equals(cancelledFromStatus) || "ready".equals(cancelledFromStatus));
+        return ("pending_ready".equals(status) || cancelledBeforeAssignment)
+                && Boolean.FALSE.equals(planningSubmitted) && batchId == null && routeId == null;
+    }
 
     public Long getId() {
         return id;
@@ -50,6 +60,14 @@ public class Task {
 
     public void setWarehouseId(Long warehouseId) {
         this.warehouseId = warehouseId;
+    }
+
+    public String getWarehouseName() {
+        return warehouseName;
+    }
+
+    public void setWarehouseName(String warehouseName) {
+        this.warehouseName = warehouseName;
     }
 
     public Long getStoreId() {
@@ -218,6 +236,22 @@ public class Task {
 
     public void setCancelledBy(Long cancelledBy) {
         this.cancelledBy = cancelledBy;
+    }
+
+    public String getCancelledByUsername() {
+        return cancelledByUsername;
+    }
+
+    public void setCancelledByUsername(String cancelledByUsername) {
+        this.cancelledByUsername = cancelledByUsername;
+    }
+
+    public String getCancelledByName() {
+        return cancelledByName;
+    }
+
+    public void setCancelledByName(String cancelledByName) {
+        this.cancelledByName = cancelledByName;
     }
 
     public LocalDateTime getCancelledAt() {

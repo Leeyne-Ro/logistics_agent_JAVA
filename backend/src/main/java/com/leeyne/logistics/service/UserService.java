@@ -218,6 +218,18 @@ public class UserService {
 
         checkUserManagementPermission(existing);
 
+        return saveUserInfo(existing, request);
+    }
+
+    @Transactional
+    public UserQueryResult updateOwnInfo(UserUpdateRequest request) {
+        Long userId = currentAccount.getLoginUser().getId();
+        saveUserInfo(getUserById(userId), request);
+        return getUserDetailById(userId);
+    }
+
+    private User saveUserInfo(User existing, UserUpdateRequest request) {
+        Long id = existing.getId();
         if (!existing.getVersion().equals(request.version())) {
             throw new BusinessException(ErrorCode.DATA_VERSION_CONFLICT);
         }

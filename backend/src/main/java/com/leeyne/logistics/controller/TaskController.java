@@ -5,7 +5,10 @@ import com.leeyne.logistics.dto.request.TaskCancelRequest;
 import com.leeyne.logistics.dto.request.TaskCreateRequest;
 import com.leeyne.logistics.dto.request.TaskReadyRequest;
 import com.leeyne.logistics.dto.request.TaskUpdateRequest;
+import com.leeyne.logistics.dto.response.StoreResponse;
 import com.leeyne.logistics.dto.response.TaskResponse;
+import com.leeyne.logistics.dto.response.TaskStoreOption;
+import com.leeyne.logistics.service.StoreService;
 import com.leeyne.logistics.service.TaskService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -20,9 +23,25 @@ import java.time.LocalDate;
 @RestController
 public class TaskController {
     private final TaskService taskService;
+    private final StoreService storeService;
 
-    public TaskController(TaskService taskService) {
+    public TaskController(TaskService taskService, StoreService storeService) {
         this.taskService = taskService;
+        this.storeService = storeService;
+    }
+
+    @Operation(summary = "查询可用于配送任务的启用门店")
+    @GetMapping("/tasks/store-options")
+    public PageResponse<TaskStoreOption> getStoreOptions(
+            @RequestParam(name = "name", required = false) String name,
+            @RequestParam(name = "page", defaultValue = "1") int page,
+            @RequestParam(name = "size", defaultValue = "15") int size
+    ) {
+        PageResponse<StoreResponse> stores = storeService.getStorePage(name, true, page, size);
+        return new PageResponse<>(
+                stores.records().stream().map(TaskStoreOption::from).toList(),
+                stores.total(), stores.page(), stores.size(), stores.totalPages()
+        );
     }
 
     @Operation(summary = "创建任务")

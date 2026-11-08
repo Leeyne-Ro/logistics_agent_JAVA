@@ -399,17 +399,7 @@ public class TaskService {
             throw new BusinessException(ErrorCode.DATA_VERSION_CONFLICT);
         }
 
-        boolean pending = "pending_ready".equals(task.getStatus());
-        // cancelledBeforeAssignment 表示这条任务是在待备齐或已备齐时取消的
-        boolean cancelledBeforeAssignment = "cancelled".equals(task.getStatus())
-                && ("pending_ready".equals(task.getCancelledFromStatus())
-                || "ready".equals(task.getCancelledFromStatus()));
-
-        boolean hasPlanningOrAssignment = !Boolean.FALSE.equals(task.getPlanningSubmitted())
-                || task.getBatchId() != null
-                || task.getRouteId() != null;
-
-        if ((!pending && !cancelledBeforeAssignment) || hasPlanningOrAssignment) {
+        if (!task.canDelete()) {
             throw new BusinessException(ErrorCode.TASK_CANNOT_DELETE);
         }
 

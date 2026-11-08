@@ -11,13 +11,21 @@ import java.util.List;
 @Mapper
 public interface TaskMapper {
 
+    String TASK_WITH_NAMES = """
+            select t.*, w.name as warehouse_name,
+                   u.username as cancelled_by_username, u.name as cancelled_by_name
+            from delivery_tasks t
+            left join warehouses w on w.id = t.warehouse_id
+            left join users u on u.id = t.cancelled_by
+            """;
+
     @Select("""
             select count(*) from delivery_tasks
             where store_id = #{storeId} and status in ('pending_ready', 'ready')
             """)
     long countUnassignedByStoreId(@Param("storeId") Long storeId);
 
-    @Select("select * from delivery_tasks where id =#{id}")
+    @Select(TASK_WITH_NAMES + "where t.id = #{id}")
     Task getTaskById(@Param("id") Long id);
 
     @Insert("""
@@ -50,21 +58,19 @@ public interface TaskMapper {
         """)
     long countByCondition(@Param("warehouseId") Long warehouseId, @Param("businessDate") LocalDate businessDate, @Param("status") String status);
 
-    @Select("""
-            <script>
-            select * from delivery_tasks
+    @Select("<script>" + TASK_WITH_NAMES + """
             <where>
                 <if test="warehouseId != null">
-                    and warehouse_id = #{warehouseId}
+                    and t.warehouse_id = #{warehouseId}
                 </if>
                 <if test="businessDate != null">
-                    and business_date = #{businessDate}
+                    and t.business_date = #{businessDate}
                 </if>
                 <if test="status != null">
-                    and status = #{status}
+                    and t.status = #{status}
                 </if>
             </where>
-            order by id desc
+            order by t.id desc
             limit #{size} offset #{offset}
             </script>
             """)

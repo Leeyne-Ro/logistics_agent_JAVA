@@ -2,6 +2,7 @@ package com.leeyne.logistics.controller;
 
 import com.leeyne.logistics.dto.request.LoginRequest;
 import com.leeyne.logistics.dto.request.PasswordChangeRequest;
+import com.leeyne.logistics.dto.request.UserUpdateRequest;
 import com.leeyne.logistics.dto.response.CsrfResponse;
 import com.leeyne.logistics.dto.response.UserResponse;
 import com.leeyne.logistics.exception.BusinessException;
@@ -72,6 +73,12 @@ public class AuthController {
         }
 
         return UserResponse.from(userService.getUserDetailById(loginUser.getId()));
+    }
+
+    @Operation(summary = "修改自己的基本资料")
+    @PutMapping("/me")
+    public UserResponse updateCurrentUser(@Valid @RequestBody UserUpdateRequest request) {
+        return UserResponse.from(userService.updateOwnInfo(request));
     }
 
     @Operation(summary = "修改自己的密码")
