@@ -40,13 +40,17 @@ public class GlobalExceptionHandler {
                  PASSWORD_OLD_INCORRECT,
                  PASSWORD_CONFIRM_MISMATCH,
                  PASSWORD_UNCHANGED,
-                 PASSWORD_TOO_LONG
+                 PASSWORD_TOO_LONG,
+                 TASK_RECEIVE_WINDOW_INVALID,
+                 TASK_SERVICE_DURATION_INVALID,
+                 TASK_ID_INVALID
                     -> HttpStatus.BAD_REQUEST;    // 400
 
             case WAREHOUSE_NOT_FOUND,
                  USER_NOT_FOUND,
                  VEHICLE_NOT_FOUND,
-                 STORE_NOT_FOUND
+                 STORE_NOT_FOUND,
+                 TASK_NOT_FOUND
                     -> HttpStatus.NOT_FOUND;   // 404
 
             case WAREHOUSE_LOCATION_DUPLICATE,
@@ -55,7 +59,14 @@ public class GlobalExceptionHandler {
                  WAREHOUSE_ADMIN_REQUIRED,
                  VEHICLE_PLATE_DUPLICATE,
                  STORE_LOCATION_DUPLICATE,
-                 STORE_HAS_UNASSIGNED_TASKS
+                 STORE_HAS_UNASSIGNED_TASKS,
+                 WAREHOUSE_DISABLED,
+                 STORE_DISABLED,
+                 TASK_EXTERNAL_NO_DUPLICATE,
+                 TASK_NOT_EDITABLE,
+                 TASK_CANNOT_MARK_READY,
+                 TASK_CANNOT_CANCEL,
+                 TASK_CANNOT_DELETE
                     -> HttpStatus.CONFLICT;    // 409
 
             case AUTHENTICATION_REQUIRED, LOGIN_FAILED -> HttpStatus.UNAUTHORIZED;      // 401

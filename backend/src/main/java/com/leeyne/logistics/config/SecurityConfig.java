@@ -100,6 +100,12 @@ public class SecurityConfig {
 
             authorize.requestMatchers("/auth/me", "/auth/password").authenticated();    // 允许已登录用户访问本人身份相关入口
 
+            authorize.requestMatchers(HttpMethod.POST, "/tasks").hasAnyAuthority("system_admin", "warehouse_admin", "dispatcher");
+            authorize.requestMatchers(HttpMethod.PUT, "/tasks/{id}").hasAnyAuthority("system_admin", "warehouse_admin", "dispatcher");
+            authorize.requestMatchers(HttpMethod.GET, "/tasks",  "/tasks/{id}").hasAnyAuthority("system_admin", "warehouse_admin", "dispatcher");
+            authorize.requestMatchers(HttpMethod.PATCH, "/tasks/{id}/ready", "/tasks/{id}/cancel").hasAnyAuthority("system_admin", "warehouse_admin", "dispatcher");
+            authorize.requestMatchers(HttpMethod.DELETE, "/tasks/{id}").hasAnyAuthority("system_admin", "warehouse_admin", "dispatcher");
+
 
             authorize.anyRequest().denyAll();
         });

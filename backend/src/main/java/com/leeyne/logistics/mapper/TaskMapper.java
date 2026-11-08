@@ -1,8 +1,12 @@
 package com.leeyne.logistics.mapper;
 
-import org.apache.ibatis.annotations.Mapper;
-import org.apache.ibatis.annotations.Param;
-import org.apache.ibatis.annotations.Select;
+import com.leeyne.logistics.entity.Store;
+import com.leeyne.logistics.entity.Task;
+import org.apache.ibatis.annotations.*;
+import org.springframework.security.core.parameters.P;
+
+import java.time.LocalDate;
+import java.util.List;
 
 @Mapper
 public interface TaskMapper {
@@ -12,4 +16,135 @@ public interface TaskMapper {
             where store_id = #{storeId} and status in ('pending_ready', 'ready')
             """)
     long countUnassignedByStoreId(@Param("storeId") Long storeId);
+
+    @Select("select * from delivery_tasks where id =#{id}")
+    Task getTaskById(@Param("id") Long id);
+
+    @Insert("""
+            insert into delivery_tasks (warehouse_id, store_id, business_date, external_task_no, source_type,
+                                        store_name_snapshot, delivery_address, longitude, latitude, weight_kg, volume_m3,
+                                        receive_window_start, receive_window_end, service_duration_seconds, remark,
+                                        status, planning_submitted, created_by, updated_by, version, created_at, updated_at)
+            values (#{warehouseId}, #{storeId}, #{businessDate}, #{externalTaskNo}, #{sourceType}, #{storeNameSnapshot}, #{deliveryAddress},
+                    #{longitude}, #{latitude}, #{weightKg}, #{volumeM3}, #{receiveWindowStart}, #{receiveWindowEnd}, #{serviceDurationSeconds}, #{remark},
+                    'pending_ready', 0, #{createdBy}, #{updatedBy}, 1, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
+            """)
+    @Options(useGeneratedKeys = true, keyProperty = "id")
+    int insert(Task task);
+
+    @Select("""
+        <script>
+        select COUNT(*) from delivery_tasks
+        <where>
+            <if test="warehouseId != null">
+                and warehouse_id = #{warehouseId}
+            </if>
+            <if test="businessDate != null">
+                and business_date = #{businessDate}
+            </if>
+            <if test="status != null">
+                and status = #{status}
+            </if>
+        </where>
+        </script>
+        """)
+    long countByCondition(@Param("warehouseId") Long warehouseId, @Param("businessDate") LocalDate businessDate, @Param("status") String status);
+
+    @Select("""
+            <script>
+            select * from delivery_tasks
+            <where>
+                <if test="warehouseId != null">
+                    and warehouse_id = #{warehouseId}
+                </if>
+                <if test="businessDate != null">
+                    and business_date = #{businessDate}
+                </if>
+                <if test="status != null">
+                    and status = #{status}
+                </if>
+            </where>
+            order by id desc
+            limit #{size} offset #{offset}
+            </script>
+            """)
+    List<Task> selectPage(
+            @Param("warehouseId") Long warehouseId,
+            @Param("businessDate") LocalDate businessDate,
+            @Param("status") String status,
+            @Param("offset") long offset,
+            @Param("size") int size
+    );
+
+    @Update("""
+        update delivery_tasks
+        set store_id = #{storeId},
+            store_name_snapshot = #{storeNameSnapshot},
+            delivery_address = #{deliveryAddress},
+            longitude = #{longitude},
+            latitude = #{latitude},
+            business_date = #{businessDate},
+            weight_kg = #{weightKg},
+            volume_m3 = #{volumeM3},
+            receive_window_start = #{receiveWindowStart},
+            receive_window_end = #{receiveWindowEnd},
+            service_duration_seconds = #{serviceDurationSeconds},
+            remark = #{remark},
+            status = #{status},
+            updated_by = #{updatedBy},
+            updated_at = UTC_TIMESTAMP(6),
+            version = version + 1
+        where id = #{id}
+          and version = #{version}
+          and status in ('pending_ready', 'ready')
+        """)
+    int updateTask(Task task);
+
+    @Update("""
+        update delivery_tasks
+        set status = 'ready',
+            updated_by = #{updatedBy},
+            updated_at = UTC_TIMESTAMP(6),
+            version = version + 1
+        where id = #{id}
+          and version = #{version}
+          and status = 'pending_ready'
+        """)
+    int markReady(@Param("id") Long id, @Param("version") Integer version, @Param("updatedBy") Long updatedBy);
+
+    @Update("""
+        update delivery_tasks
+        set cancelled_from_status = status,
+            status = 'cancelled',
+            cancel_reason = #{reason},
+            cancelled_by = #{operatorId},
+            cancelled_at = UTC_TIMESTAMP(6),
+            updated_by = #{operatorId},
+            updated_at = UTC_TIMESTAMP(6),
+            version = version + 1
+        where id = #{id}
+          and version = #{version}
+          and status in ('pending_ready', 'ready')
+        """)
+    int cancelTask(
+            @Param("id") Long id,
+            @Param("version") Integer version,
+            @Param("reason") String reason,
+            @Param("operatorId") Long operatorId
+    );
+
+    @Delete("""
+        delete from delivery_tasks
+        where id = #{id}
+          and version = #{version}
+          and planning_submitted = 0
+          and batch_id is null
+          and route_id is null
+          and (
+            status = 'pending_ready'
+            or (status = 'cancelled' and cancelled_from_status in ('pending_ready', 'ready'))
+          )
+        """)
+    int deleteTask(@Param("id") Long id, @Param("version") Integer version);
+    
 }
