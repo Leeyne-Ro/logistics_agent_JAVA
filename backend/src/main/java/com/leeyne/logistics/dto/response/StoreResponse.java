@@ -1,6 +1,7 @@
 package com.leeyne.logistics.dto.response;
 
 import com.leeyne.logistics.entity.Store;
+import com.leeyne.logistics.util.StoreDisplayCode;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -25,7 +26,7 @@ public record StoreResponse(
     public static StoreResponse from(Store result) {
         return new StoreResponse(
                 result.getId(),
-                "FAFUST10389085405%04d".formatted(result.getId()),
+                StoreDisplayCode.format(result.getId()),
                 result.getName(),
                 result.getAddress(),
                 result.getLongitude(),

@@ -94,5 +94,15 @@ public interface StoreMapper {
     @Select("select * from stores where id = #{id} for update")
     Store getStoreByIdForUpdate(@Param("id") Long id);
 
+    @Select("""
+        <script>
+        select * from stores
+        where id in
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        </script>
+        """)
+    List<Store> findByIds(@Param("ids") List<Long> ids);
 
 }

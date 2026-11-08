@@ -152,5 +152,17 @@ public interface TaskMapper {
           )
         """)
     int deleteTask(@Param("id") Long id, @Param("version") Integer version);
+
+    @Select("""
+        <script>
+        select external_task_no
+        from delivery_tasks
+        where warehouse_id = #{warehouseId} and external_task_no in
+          <foreach collection="numbers" item="number" open="(" separator="," close=")">
+              #{number}
+          </foreach>
+        </script>
+        """)
+    List<String> findExistingExternalTaskNos(@Param("warehouseId") long warehouseId, @Param("numbers") List<String> numbers);
     
 }

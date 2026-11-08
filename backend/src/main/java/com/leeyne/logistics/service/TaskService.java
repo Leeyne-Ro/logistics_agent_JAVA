@@ -33,7 +33,7 @@ public class TaskService {
     private final WarehouseMapper warehouseMapper;
     private final StoreMapper storeMapper;
     private static final ZoneId SHANGHAI = ZoneId.of("Asia/Shanghai");
-    private record ReceiveWindow(LocalDateTime startUtc, LocalDateTime endUtc) {}
+    record ReceiveWindow(LocalDateTime startUtc, LocalDateTime endUtc) {}
     private final OperationLogMapper operationLogMapper;
 
     public TaskService(TaskMapper taskMapper, CurrentAccount currentAccount, WarehouseMapper warehouseMapper, StoreMapper storeMapper, OperationLogMapper operationLogMapper) {
@@ -44,7 +44,7 @@ public class TaskService {
         this.operationLogMapper = operationLogMapper;
     }
 
-    private long resolveTaskWarehouseId(LoginUser loginUser, Long requestedWarehouseId) {
+    static long resolveTaskWarehouseId(LoginUser loginUser, Long requestedWarehouseId) {
 
         // 系统管理员需要指定仓库
         if ("system_admin".equals(loginUser.getRole())) {
@@ -109,7 +109,7 @@ public class TaskService {
     }
 
     // 检查时间和服务时长
-    private ReceiveWindow resolveReceiveWindow(LocalDate date, LocalTime start, LocalTime end, Integer serviceSeconds) {
+    static ReceiveWindow resolveReceiveWindow(LocalDate date, LocalTime start, LocalTime end, Integer serviceSeconds) {
         if (start == null || end == null || !end.isAfter(start)) {
             throw new BusinessException(ErrorCode.TASK_RECEIVE_WINDOW_INVALID);
         }

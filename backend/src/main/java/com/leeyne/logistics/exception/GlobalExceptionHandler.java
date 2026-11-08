@@ -43,7 +43,8 @@ public class GlobalExceptionHandler {
                  PASSWORD_TOO_LONG,
                  TASK_RECEIVE_WINDOW_INVALID,
                  TASK_SERVICE_DURATION_INVALID,
-                 TASK_ID_INVALID
+                 TASK_ID_INVALID,
+                 TASK_IMPORT_FILE_INVALID
                     -> HttpStatus.BAD_REQUEST;    // 400
 
             case WAREHOUSE_NOT_FOUND,
