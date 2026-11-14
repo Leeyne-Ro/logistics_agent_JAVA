@@ -1,13 +1,16 @@
-package com.leeyne.logistics.dto.request;
+package com.leeyne.logistics.dto.request.vehicle;
 
 import jakarta.validation.constraints.*;
 
 import java.math.BigDecimal;
 
-public record VehicleUpdateRequest(
+public record VehicleCreateRequest(
         @NotBlank(message = "{validation.required}")
         @Size(max = 10, message = "{validation.text.max}")
         String plateNumber,
+
+        @Positive(message = "{WAREHOUSE_ID_INVALID}")
+        Long warehouseId,
 
         @NotNull(message = "{vehicle.weight.required}")
         @Positive(message = "{validation.number.positive}")
@@ -20,10 +23,6 @@ public record VehicleUpdateRequest(
         BigDecimal capacityVolumeM3,
 
         @Size(max = 200, message = "{validation.text.max}")
-        String remark,
-
-        @NotNull(message = "{validation.version.required}")
-        @Min(value = 1, message = "{validation.version.min}")
-        Integer version
+        String remark
 ) {
 }

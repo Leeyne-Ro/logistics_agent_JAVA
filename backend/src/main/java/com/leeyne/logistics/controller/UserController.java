@@ -1,10 +1,10 @@
 package com.leeyne.logistics.controller;
 
 import com.leeyne.logistics.dto.common.PageResponse;
-import com.leeyne.logistics.dto.request.UserCreateRequest;
-import com.leeyne.logistics.dto.request.UserPasswordResetRequest;
-import com.leeyne.logistics.dto.request.UserStatusUpdateRequest;
-import com.leeyne.logistics.dto.request.UserUpdateRequest;
+import com.leeyne.logistics.dto.request.user.UserCreateRequest;
+import com.leeyne.logistics.dto.request.user.UserPasswordResetRequest;
+import com.leeyne.logistics.dto.request.user.UserStatusUpdateRequest;
+import com.leeyne.logistics.dto.request.user.UserUpdateRequest;
 import com.leeyne.logistics.dto.response.UserResponse;
 import com.leeyne.logistics.entity.User;
 import com.leeyne.logistics.service.UserService;

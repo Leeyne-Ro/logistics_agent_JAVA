@@ -2,9 +2,9 @@ package com.leeyne.logistics.service;
 
 import com.leeyne.logistics.dto.common.PageResponse;
 import com.leeyne.logistics.dto.query.VehicleQueryResult;
-import com.leeyne.logistics.dto.request.VehicleCreateRequest;
-import com.leeyne.logistics.dto.request.VehicleStatusUpdateRequest;
-import com.leeyne.logistics.dto.request.VehicleUpdateRequest;
+import com.leeyne.logistics.dto.request.vehicle.VehicleCreateRequest;
+import com.leeyne.logistics.dto.request.vehicle.VehicleStatusUpdateRequest;
+import com.leeyne.logistics.dto.request.vehicle.VehicleUpdateRequest;
 import com.leeyne.logistics.dto.response.VehicleResponse;
 import com.leeyne.logistics.entity.Vehicle;
 import com.leeyne.logistics.exception.BusinessException;

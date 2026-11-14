@@ -44,7 +44,14 @@ public class GlobalExceptionHandler {
                  TASK_RECEIVE_WINDOW_INVALID,
                  TASK_SERVICE_DURATION_INVALID,
                  TASK_ID_INVALID,
-                 TASK_IMPORT_FILE_INVALID
+                 TASK_IMPORT_FILE_INVALID,
+                 PLANNING_DUPLICATE_TASK,
+                 PLANNING_DUPLICATE_VEHICLE,
+                 PLANNING_DUPLICATE_DRIVER,
+                 PLANNING_RETURN_TIME_INVALID,
+                 PLANNING_TASK_WAREHOUSE_MISMATCH,
+                 PLANNING_TASK_DATE_MISMATCH,
+                 PLANNING_DEPARTURE_TIME_INVALID
                     -> HttpStatus.BAD_REQUEST;    // 400
 
             case WAREHOUSE_NOT_FOUND,
@@ -67,7 +74,11 @@ public class GlobalExceptionHandler {
                  TASK_NOT_EDITABLE,
                  TASK_CANNOT_MARK_READY,
                  TASK_CANNOT_CANCEL,
-                 TASK_CANNOT_DELETE
+                 TASK_CANNOT_DELETE,
+                 PLANNING_TASK_NOT_READY,
+                 PLANNING_VEHICLE_UNAVAILABLE,
+                 PLANNING_DRIVER_UNAVAILABLE,
+                 PLANNING_REQUEST_KEY_CONFLICT
                     -> HttpStatus.CONFLICT;    // 409
 
             case AUTHENTICATION_REQUIRED, LOGIN_FAILED -> HttpStatus.UNAUTHORIZED;      // 401

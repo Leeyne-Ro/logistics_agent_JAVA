@@ -1,4 +1,4 @@
-package com.leeyne.logistics.dto.request;
+package com.leeyne.logistics.dto.request.store;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
 import jakarta.validation.constraints.*;
@@ -6,7 +6,7 @@ import jakarta.validation.constraints.*;
 import java.math.BigDecimal;
 import java.time.LocalTime;
 
-public record StoreUpdateRequest(
+public record StoreCreateRequest(
         @NotBlank(message = "{validation.required}")
         @Size(max = 100, message = "{validation.text.max}")
         String name,
@@ -38,10 +38,6 @@ public record StoreUpdateRequest(
         Integer defaultServiceDurationSeconds,
 
         @Size(max = 200, message = "{validation.text.max}")
-        String remark,
-
-        @NotNull(message = "{validation.version.required}")
-        @Min(value = 1, message = "{validation.version.min}")
-        Integer version
+        String remark
 ) {
 }

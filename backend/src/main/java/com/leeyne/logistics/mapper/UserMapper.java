@@ -31,6 +31,18 @@ public interface UserMapper {
             """)
     User getUserByUsername(@Param("username") String username);     // 用于登录
 
+    @Select("""
+        <script>
+        select id, name, role, warehouse_id, enabled, version
+        from users
+        where id in
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        </script>
+        """)
+    List<User> findPlanningUsersByIds(@Param("ids") List<Long> ids);    // 查询所选用户
+
     @Insert("""
             insert into users (username, name, phone, password_hash, role, warehouse_id, enabled, version, created_at, updated_at)
             values (#{username}, #{name}, #{phone}, #{passwordHash}, #{role}, #{warehouseId}, 1, 1, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))

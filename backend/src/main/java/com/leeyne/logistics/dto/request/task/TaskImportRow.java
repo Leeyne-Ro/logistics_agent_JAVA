@@ -1,4 +1,4 @@
-package com.leeyne.logistics.dto.request;
+package com.leeyne.logistics.dto.request.task;
 
 public record TaskImportRow(
         long rowNumber,

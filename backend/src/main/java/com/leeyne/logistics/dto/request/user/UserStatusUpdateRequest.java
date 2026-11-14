@@ -1,4 +1,4 @@
-package com.leeyne.logistics.dto.request;
+package com.leeyne.logistics.dto.request.user;
 
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;

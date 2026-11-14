@@ -1,4 +1,4 @@
-package com.leeyne.logistics.dto.request;
+package com.leeyne.logistics.dto.request.warehouse;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.DecimalMin;

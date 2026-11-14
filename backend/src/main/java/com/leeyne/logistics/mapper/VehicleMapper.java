@@ -20,6 +20,17 @@ public interface VehicleMapper {
             """)
     VehicleQueryResult getVehicleDetailById(@Param("id") Long id);      // 带仓库名称的展示数据
 
+    @Select("""
+        <script>
+        select * from vehicles
+        where id in
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        </script>
+        """)
+    List<Vehicle> findByIds(@Param("ids") List<Long> ids);
+
     @Update("""
             update vehicles
             set plate_number = #{plateNumber}, capacity_weight_kg = #{capacityWeightKg}, capacity_volume_m3 = #{capacityVolumeM3}, remark = #{remark}, version = version + 1, updated_at = UTC_TIMESTAMP(6)

@@ -9,9 +9,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
 import com.leeyne.logistics.dto.common.PageResponse;
-import com.leeyne.logistics.dto.request.WarehouseCreateRequest;
-import com.leeyne.logistics.dto.request.WarehouseUpdateRequest;
-import com.leeyne.logistics.dto.request.WarehouseStatusUpdateRequest;
+import com.leeyne.logistics.dto.request.warehouse.WarehouseCreateRequest;
+import com.leeyne.logistics.dto.request.warehouse.WarehouseUpdateRequest;
+import com.leeyne.logistics.dto.request.warehouse.WarehouseStatusUpdateRequest;
 import com.leeyne.logistics.service.WarehouseService;
 import com.leeyne.logistics.dto.response.WarehouseResponse;
 

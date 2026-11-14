@@ -21,6 +21,7 @@ import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import AdminLayout from '@/components/layout/AdminLayout.vue'
 import TaskDetailsDialog from '@/components/tasks/TaskDetailsDialog.vue'
 import TaskForm from '@/components/tasks/TaskForm.vue'
+import TaskImportDialog from '@/components/tasks/TaskImportDialog.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -178,6 +179,11 @@ function refreshAfterChange(message: string) {
   void loadTasks()
 }
 
+function refreshAfterImport(count: number) {
+  showNotice(t`已导入 ${count} 条配送任务。`)
+  void loadTasks(1)
+}
+
 onMounted(() => {
   void loadTasks()
   void loadWarehouses()
@@ -240,27 +246,35 @@ onUnmounted(() => controller.abort())
           }}</Button>
         </form>
 
-        <Dialog :open="createOpen" @update:open="setCreateOpen">
-          <DialogTrigger as-child>
-            <Button :disabled="loading || creating || loadingWarehouses || !!warehouseError">
-              {{ t('新增任务') }}
-            </Button>
-          </DialogTrigger>
-          <DialogContent class="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
-            <DialogHeader class="pe-8">
-              <DialogTitle>{{ t('新增配送任务') }}</DialogTitle>
-              <DialogDescription>{{ t('填写收货门店、配送日期和货物信息。') }}</DialogDescription>
-            </DialogHeader>
-            <TaskForm
-              :warehouses="enabledWarehouses"
-              :initial-warehouse-id="initialWarehouseId"
-              :initial-business-date="appliedFilters.businessDate"
-              :busy="creating"
-              @submit="saveNewTask"
-              @close="setCreateOpen(false)"
-            />
-          </DialogContent>
-        </Dialog>
+        <div class="flex flex-wrap items-center gap-2">
+          <TaskImportDialog
+            :disabled="loading || loadingWarehouses || !!warehouseError"
+            :warehouses="enabledWarehouses"
+            :initial-warehouse-id="initialWarehouseId"
+            @imported="refreshAfterImport"
+          />
+          <Dialog :open="createOpen" @update:open="setCreateOpen">
+            <DialogTrigger as-child>
+              <Button :disabled="loading || creating || loadingWarehouses || !!warehouseError">
+                {{ t('新增任务') }}
+              </Button>
+            </DialogTrigger>
+            <DialogContent class="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
+              <DialogHeader class="pe-8">
+                <DialogTitle>{{ t('新增配送任务') }}</DialogTitle>
+                <DialogDescription>{{ t('填写收货门店、配送日期和货物信息。') }}</DialogDescription>
+              </DialogHeader>
+              <TaskForm
+                :warehouses="enabledWarehouses"
+                :initial-warehouse-id="initialWarehouseId"
+                :initial-business-date="appliedFilters.businessDate"
+                :busy="creating"
+                @submit="saveNewTask"
+                @close="setCreateOpen(false)"
+              />
+            </DialogContent>
+          </Dialog>
+        </div>
       </div>
 
       <Alert v-if="warehouseError" variant="destructive">

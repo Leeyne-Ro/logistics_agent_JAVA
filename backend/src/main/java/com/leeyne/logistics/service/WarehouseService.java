@@ -1,10 +1,10 @@
 package com.leeyne.logistics.service;
 
 import com.leeyne.logistics.dto.common.PageResponse;
-import com.leeyne.logistics.dto.request.WarehouseCreateRequest;
-import com.leeyne.logistics.dto.request.WarehouseStatusUpdateRequest;
+import com.leeyne.logistics.dto.request.warehouse.WarehouseCreateRequest;
+import com.leeyne.logistics.dto.request.warehouse.WarehouseStatusUpdateRequest;
 import com.leeyne.logistics.dto.response.WarehouseResponse;
-import com.leeyne.logistics.dto.request.WarehouseUpdateRequest;
+import com.leeyne.logistics.dto.request.warehouse.WarehouseUpdateRequest;
 import com.leeyne.logistics.entity.Warehouse;
 import com.leeyne.logistics.exception.BusinessException;
 import com.leeyne.logistics.exception.ErrorCode;

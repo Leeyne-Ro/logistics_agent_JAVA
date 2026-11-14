@@ -1,9 +1,9 @@
 package com.leeyne.logistics.service;
 
 import com.leeyne.logistics.dto.common.PageResponse;
-import com.leeyne.logistics.dto.request.StoreCreateRequest;
-import com.leeyne.logistics.dto.request.StoreStatusUpdateRequest;
-import com.leeyne.logistics.dto.request.StoreUpdateRequest;
+import com.leeyne.logistics.dto.request.store.StoreCreateRequest;
+import com.leeyne.logistics.dto.request.store.StoreStatusUpdateRequest;
+import com.leeyne.logistics.dto.request.store.StoreUpdateRequest;
 import com.leeyne.logistics.dto.response.StoreResponse;
 import com.leeyne.logistics.entity.Store;
 import com.leeyne.logistics.exception.BusinessException;

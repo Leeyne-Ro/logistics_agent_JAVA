@@ -1,11 +1,10 @@
 package com.leeyne.logistics.service;
 
 import com.leeyne.logistics.dto.common.PageResponse;
-import com.leeyne.logistics.dto.request.TaskCancelRequest;
-import com.leeyne.logistics.dto.request.TaskCreateRequest;
-import com.leeyne.logistics.dto.request.TaskReadyRequest;
-import com.leeyne.logistics.dto.request.TaskUpdateRequest;
-import com.leeyne.logistics.dto.response.StoreResponse;
+import com.leeyne.logistics.dto.request.task.TaskCancelRequest;
+import com.leeyne.logistics.dto.request.task.TaskCreateRequest;
+import com.leeyne.logistics.dto.request.task.TaskReadyRequest;
+import com.leeyne.logistics.dto.request.task.TaskUpdateRequest;
 import com.leeyne.logistics.dto.response.TaskResponse;
 import com.leeyne.logistics.entity.Store;
 import com.leeyne.logistics.entity.Task;

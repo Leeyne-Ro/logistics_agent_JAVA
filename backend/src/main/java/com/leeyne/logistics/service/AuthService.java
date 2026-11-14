@@ -1,7 +1,7 @@
 package com.leeyne.logistics.service;
 
 import com.leeyne.logistics.dto.request.LoginRequest;
-import com.leeyne.logistics.dto.request.PasswordChangeRequest;
+import com.leeyne.logistics.dto.request.user.PasswordChangeRequest;
 import com.leeyne.logistics.entity.User;
 import com.leeyne.logistics.exception.BusinessException;
 import com.leeyne.logistics.exception.ErrorCode;

@@ -28,6 +28,44 @@ public interface TaskMapper {
     @Select(TASK_WITH_NAMES + "where t.id = #{id}")
     Task getTaskById(@Param("id") Long id);
 
+    @Select("""
+        <script>
+        select * from delivery_tasks
+        where id in
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        order by id
+        </script>
+        """)
+    List<Task> findByIds(@Param("ids") List<Long> ids);
+
+    @Select("""
+        <script>
+        select * from delivery_tasks
+        where id in
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        order by id
+        for update
+        </script>
+        """)
+    List<Task> findByIdsForUpdate(@Param("ids") List<Long> ids);
+
+    @Update("""
+        <script>
+        update delivery_tasks
+        set planning_submitted = 1
+        where planning_submitted = 0
+          and id in
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        </script>
+        """)
+    int markPlanningSubmitted(@Param("ids") List<Long> ids);    // 批量标记
+
     @Insert("""
             insert into delivery_tasks (warehouse_id, store_id, business_date, external_task_no, source_type,
                                         store_name_snapshot, delivery_address, longitude, latitude, weight_kg, volume_m3,

@@ -1,6 +1,6 @@
 package com.leeyne.logistics.service;
 
-import com.leeyne.logistics.dto.request.TaskImportRow;
+import com.leeyne.logistics.dto.request.task.TaskImportRow;
 import com.leeyne.logistics.dto.response.TaskImportConfirmResponse;
 import com.leeyne.logistics.dto.response.TaskImportError;
 import com.leeyne.logistics.dto.response.TaskImportPreviewResponse;

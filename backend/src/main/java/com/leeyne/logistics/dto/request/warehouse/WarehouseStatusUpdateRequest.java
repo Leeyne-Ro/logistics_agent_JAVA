@@ -1,10 +1,10 @@
-package com.leeyne.logistics.dto.request;
+package com.leeyne.logistics.dto.request.warehouse;
 
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 
-public record VehicleStatusUpdateRequest(
-        @NotNull(message = "{vehicle.enabled.required}")
+public record WarehouseStatusUpdateRequest(
+        @NotNull(message = "{warehouse.enabled.required}")
         Boolean enabled,
 
         @NotNull(message = "{validation.version.required}")
