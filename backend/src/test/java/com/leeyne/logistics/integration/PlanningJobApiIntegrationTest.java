@@ -1,0 +1,184 @@
+package com.leeyne.logistics.integration;
+
+import com.leeyne.logistics.mapper.PlanningJobMapper;
+import com.leeyne.logistics.mapper.TaskMapper;
+import com.leeyne.logistics.service.PlanningJobClaimService;
+import com.leeyne.logistics.service.PlanningJobProcessor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpMethod;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.doThrow;
+
+class PlanningJobApiIntegrationTest extends MySqlIntegrationSupport {
+    private static final String PATH = "/planning-jobs";
+    @MockitoSpyBean TaskMapper taskMapper;
+
+    private long warehouse;
+    private long task;
+    private long vehicle;
+    private long driver;
+    private final OffsetDateTime departure = OffsetDateTime.now(ZoneOffset.ofHours(8))
+            .plusDays(1).withHour(8).withMinute(0).withSecond(0).withNano(0);
+
+    @BeforeEach
+    void preparePlanningInputs() throws Exception {
+        warehouse = warehouseId();
+        jdbc.update("UPDATE warehouses SET enabled=1 WHERE id=?", warehouse);
+        long store = data(send(HttpMethod.POST, "/stores", Map.of(
+                "name", "Shop", "address", "Shop address", "longitude", 119.3, "latitude", 26.0), 201))
+                .path("id").asLong();
+        task = data(send(HttpMethod.POST, "/tasks", Map.of(
+                "warehouseId", warehouse, "storeId", store, "businessDate", departure.toLocalDate().toString(),
+                "weightKg", 100, "volumeM3", 1, "receiveWindowStart", "09:00:00",
+                "receiveWindowEnd", "12:00:00", "serviceDurationSeconds", 900), 201)).path("id").asLong();
+        send(HttpMethod.PATCH, "/tasks/" + task + "/ready", Map.of("version", 1), 200);
+        vehicle = data(send(HttpMethod.POST, "/vehicles", Map.of(
+                "plateNumber", "TEST001", "warehouseId", warehouse,
+                "capacityWeightKg", 1000, "capacityVolumeM3", 10), 201)).path("id").asLong();
+        driver = user("planning_driver", "13800000001", "driver", warehouse).path("id").asLong();
+    }
+
+    @Test
+    void submitCreatesQueuedJobAndRetryReturnsSameId() throws Exception {
+        var first = data(send(HttpMethod.POST, PATH, body(4), 202));
+        long jobId = first.path("jobId").asLong();
+        assertTrue(jobId > 0);
+        assertEquals("queued", first.path("status").asText());
+        assertDoesNotThrow(() -> OffsetDateTime.parse(first.path("createdAt").asText()));
+        assertEquals("ready", jdbc.queryForObject("SELECT status FROM delivery_tasks WHERE id=?", String.class, task));
+        assertEquals(2, jdbc.queryForObject("SELECT version FROM delivery_tasks WHERE id=?", Integer.class, task));
+        assertEquals(1, planningFlag());
+        var snapshot = JSON.readTree(jdbc.queryForObject(
+                "SELECT input_snapshot FROM planning_jobs WHERE id=?", String.class, jobId));
+        assertEquals(task, snapshot.path("tasks").get(0).path("id").asLong());
+        var pair = snapshot.path("capacity").get(0);
+        assertEquals(vehicle, pair.path("vehicleId").asLong());
+        assertEquals(driver, pair.path("driverId").asLong());
+
+        assertEquals(jobId, data(send(HttpMethod.POST, PATH, body(4), 202)).path("jobId").asLong());
+        error(HttpMethod.POST, PATH, body(5), 409, "PLANNING_REQUEST_KEY_CONFLICT");
+        assertEquals(1, jobCount());
+    }
+
+    @Test
+    void unavailableVehicleAndCrossWarehouseSubmissionDoNotWrite() throws Exception {
+        long other = warehouse("Other warehouse", "Other address").path("id").asLong();
+        user("other_dispatcher", "13800000002", "dispatcher", other);
+        call(login("other_dispatcher", "123456"), HttpMethod.POST, PATH, body(4), 403);
+
+        jdbc.update("UPDATE vehicles SET enabled=0 WHERE id=?", vehicle);
+        error(HttpMethod.POST, PATH, body(4), 409, "PLANNING_VEHICLE_UNAVAILABLE");
+        assertEquals(0, jobCount());
+        assertEquals(0, planningFlag());
+    }
+
+    @Test
+    void taskMarkFailureRollsBackJobInsert() {
+        doThrow(new IllegalStateException("simulated task mark failure"))
+                .when(taskMapper).markPlanningSubmitted(List.of(task));
+        var failure = assertThrows(jakarta.servlet.ServletException.class,
+                () -> send(HttpMethod.POST, PATH, body(4), 202));
+        assertEquals("simulated task mark failure", failure.getCause().getMessage());
+        assertEquals(0, jobCount());
+        assertEquals(0, planningFlag());
+    }
+
+    @Autowired PlanningJobClaimService claimService;
+    @Autowired PlanningJobMapper planningJobMapper;
+
+    @Test
+    void expiredJobCanBeReclaimedAndOnlyCurrentOwnerCanFinish() throws Exception {
+        long jobId = data(send(HttpMethod.POST, PATH, body(4), 202)).path("jobId").asLong();
+
+        var first = claimService.claimNext().orElseThrow();
+        assertEquals(jobId, first.jobId());
+        assertEquals("running", jobStatus(jobId));
+        assertTrue(claimService.claimNext().isEmpty());
+
+        jdbc.update("""
+                update planning_jobs
+                set lease_expires_at = timestampadd(second, -1, utc_timestamp(6))
+                where id = ?
+                """, jobId);
+        assertEquals(0, planningJobMapper.markFailed(
+                jobId, first.executionToken(), "TEST_FAILURE", "Expired attempt"));
+
+        var second = claimService.claimNext().orElseThrow();
+        assertEquals(jobId, second.jobId());
+        assertNotEquals(first.executionToken(), second.executionToken());
+        assertEquals(0, planningJobMapper.markFailed(
+                jobId, first.executionToken(), "TEST_FAILURE", "Old attempt"));
+        assertEquals("running", jobStatus(jobId));
+
+        assertEquals(1, planningJobMapper.markFailed(
+                jobId, second.executionToken(), "TEST_FAILURE", "Current attempt"));
+        assertEquals("failed", jobStatus(jobId));
+        assertTrue(claimService.claimNext().isEmpty());
+    }
+
+    private String jobStatus(long jobId) {
+        return jdbc.queryForObject("select status from planning_jobs where id = ?", String.class, jobId);
+    }
+
+    @Autowired PlanningJobProcessor processor;
+
+    @Test
+    void fixedMatrixProcessingPersistsResultAndLeavesTasksUnassigned() throws Exception {
+        long jobId = data(send(HttpMethod.POST, PATH, body(4), 202)).path("jobId").asLong();
+        var claim = claimService.claimNext().orElseThrow();
+        processor.process(claim);
+        processor.process(claim);
+
+        assertEquals("succeeded", jobStatus(jobId));
+        var matrix = JSON.readTree(jdbc.queryForObject(
+                "select matrix_snapshot from planning_jobs where id=?", String.class, jobId));
+        assertEquals("fixed_test", matrix.path("source").asText());
+        var result = JSON.readTree(jdbc.queryForObject(
+                "select result_snapshot from planning_job_results where job_id=?", String.class, jobId));
+        var route = result.path("routes").get(0);
+        assertEquals(2000, route.path("distanceMeters").asInt());
+        assertEquals(task, route.path("stops").get(0).path("taskId").asLong());
+        assertEquals(0, result.path("unassignedTaskIds").size());
+        assertEquals("ready", jdbc.queryForObject(
+                "select status from delivery_tasks where id=?", String.class, task));
+    }
+
+    @Test
+    void processorRejectsOldClaimAndRecordsProcessingFailure() throws Exception {
+        long jobId = data(send(HttpMethod.POST, PATH, body(4), 202)).path("jobId").asLong();
+        var first = claimService.claimNext().orElseThrow();
+        jdbc.update("update planning_jobs set lease_expires_at=utc_timestamp(6) where id=?", jobId);
+        var second = claimService.claimNext().orElseThrow();
+        processor.process(first);
+        assertEquals("running", jobStatus(jobId));
+
+        jdbc.update("update planning_jobs set input_snapshot=json_object() where id=?", jobId);
+        processor.process(second);
+        assertEquals("failed", jobStatus(jobId));
+        assertEquals(0, jdbc.queryForObject("select count(*) from planning_job_results", Integer.class));
+    }
+
+    private Map<String, Object> body(int returnAfterHours) {
+        return Map.of("requestKey", "planning-test", "taskIds", List.of(task),
+                "plannedDepartureAt", departure.toString(),
+                "vehicles", List.of(Map.of("vehicleId", vehicle, "driverId", driver,
+                        "latestReturnAt", departure.plusHours(returnAfterHours).toString())));
+    }
+
+    private int planningFlag() {
+        return jdbc.queryForObject("SELECT planning_submitted FROM delivery_tasks WHERE id=?", Integer.class, task);
+    }
+
+    private int jobCount() {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM planning_jobs", Integer.class);
+    }
+}
