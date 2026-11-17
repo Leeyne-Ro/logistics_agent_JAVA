@@ -1,4 +1,5 @@
 import { sessionRequest } from './session'
+import type { DeliveryTask } from './tasks'
 
 export type PlanningStatus = 'queued' | 'running' | 'succeeded' | 'failed'
 
@@ -34,22 +35,42 @@ export interface PlanningJob extends PlanningSubmitResponse {
 
 interface PlanningStop {
   taskId: number
+  taskDisplayCode?: string | null
   arrivalAt: string
   serviceStartAt: string
   departureAt: string
 }
 
 export interface PlanningResult {
+  source?: string
   status?: 'failed'
   errorMessage?: string
   routes: {
     vehicleId: number
+    vehiclePlateNumber?: string | null
     driverId: number
+    driverName?: string | null
     stops: PlanningStop[]
     returnAt: string
     distanceMeters: number
   }[]
   unassignedTaskIds: number[]
+  unassignedTasks: DeliveryTask[]
+  unassignedReasons?: Record<string, string>
+}
+
+export type MapCoordinate = [longitude: number, latitude: number]
+
+export interface PlanningMapRoute {
+  vehicleId: number
+  stops: { taskId: number | null; longitude: number; latitude: number }[]
+  segments: MapCoordinate[][]
+}
+
+interface PlanningJobMapData {
+  jobId: number
+  source: string
+  routes: PlanningMapRoute[]
 }
 
 export function submitPlanningJob(body: PlanningSubmitRequest, signal: AbortSignal) {
@@ -65,4 +86,8 @@ export function listPlanningJobs(page: number, signal: AbortSignal) {
 
 export function getPlanningJobResult(jobId: number, signal: AbortSignal) {
   return sessionRequest<PlanningResult>(`/planning-jobs/${jobId}/result`, { signal })
+}
+
+export function getPlanningJobMapData(jobId: number, signal: AbortSignal) {
+  return sessionRequest<PlanningJobMapData>(`/planning-jobs/${jobId}/map-data`, { signal })
 }

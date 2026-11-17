@@ -89,7 +89,6 @@ async function changeStatus(enabled: boolean) {
 <template>
   <RecordDialog
     :label="t('车辆')"
-    :description="t('填写车牌号、所属仓库、最大载重和容积。')"
     :record="record"
     :disabled="disabled"
     :save="save"

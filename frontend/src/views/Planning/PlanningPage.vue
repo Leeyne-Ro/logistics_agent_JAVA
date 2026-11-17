@@ -1,20 +1,20 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
-import { errorMessage } from '@/api/client'
-import { currentUser } from '@/api/session'
-import { listUsers, type ManagedUser } from '@/api/users'
-import { listVehicles, type Vehicle } from '@/api/vehicles'
-import { submitPlanningJob, type PlanningVehicleSelection } from '@/api/planningJobs'
-import type { DeliveryTask } from '@/api/tasks'
+import {computed, onMounted, onUnmounted, ref} from 'vue'
+import {useRouter} from 'vue-router'
+import {errorMessage} from '@/api/client'
+import {currentUser} from '@/api/session'
+import {listUsers, type ManagedUser} from '@/api/users'
+import {listVehicles, type Vehicle} from '@/api/vehicles'
+import {submitPlanningJob, type PlanningVehicleSelection} from '@/api/planningJobs'
+import type {DeliveryTask} from '@/api/tasks'
 import ComponentCard from '@/components/common/ComponentCard.vue'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import AdminLayout from '@/components/layout/AdminLayout.vue'
 import TaskTable from '@/components/tasks/TaskTable.vue'
-import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
-import { Field, FieldLabel } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
+import {Alert, AlertDescription} from '@/components/ui/alert'
+import {Button} from '@/components/ui/button'
+import {Field, FieldLabel} from '@/components/ui/field'
+import {Input} from '@/components/ui/input'
 import {
   Select,
   SelectContent,
@@ -22,8 +22,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { t } from '@/i18n'
-import { ArrowLeftIcon } from '@/icons/layout'
+import {t} from '@/i18n'
+import {ArrowLeftIcon} from '@/icons/layout'
 
 const router = useRouter()
 const controller = new AbortController()
@@ -34,9 +34,11 @@ const tasks =
 const warehouseId = tasks[0]?.warehouseId
 const departure = ref(tasks[0] ? `${tasks[0].businessDate}T08:00` : '')
 let rowId = 0
+
 function newRow() {
-  return { id: ++rowId, vehicle: '', driver: '', latestReturnAt: '' }
+  return {id: ++rowId, vehicle: '', driver: '', latestReturnAt: ''}
 }
+
 const rows = ref([newRow()])
 const vehicles = ref<Vehicle[]>([])
 const drivers = ref<ManagedUser[]>([])
@@ -66,11 +68,11 @@ async function loadResources() {
   try {
     const [availableVehicles, availableDrivers] = await Promise.all([
       loadOptions((page) =>
-        listVehicles({ page, keyword: '', enabled: true, warehouseId }, controller.signal),
+        listVehicles({page, keyword: '', enabled: true, warehouseId}, controller.signal),
       ),
       loadOptions((page) =>
         listUsers(
-          { page, keyword: '', enabled: true, role: 'driver', warehouseId },
+          {page, keyword: '', enabled: true, role: 'driver', warehouseId},
           controller.signal,
         ),
       ),
@@ -119,15 +121,15 @@ async function submit() {
     return
   }
 
-  const body = { taskIds: tasks.map((task) => task.id), plannedDepartureAt, vehicles: selection }
+  const body = {taskIds: tasks.map((task) => task.id), plannedDepartureAt, vehicles: selection}
   const signature = JSON.stringify(body)
   if (lastRequest?.signature !== signature) {
-    lastRequest = { signature, key: crypto.randomUUID() }
+    lastRequest = {signature, key: crypto.randomUUID()}
   }
   saving.value = true
   try {
-    await submitPlanningJob({ ...body, requestKey: lastRequest.key }, controller.signal)
-    await router.replace({ name: 'Tasks', state: { planningSubmitted: true } })
+    await submitPlanningJob({...body, requestKey: lastRequest.key}, controller.signal)
+    await router.replace({name: 'Tasks', state: {planningSubmitted: true}})
   } catch (error) {
     if (!controller.signal.aborted) submitError.value = errorMessage(error, t('提交规划失败。'))
   } finally {
@@ -145,7 +147,7 @@ onUnmounted(() => controller.abort())
       <template #title-start>
         <Button as-child variant="ghost" size="icon-sm">
           <RouterLink :to="{ name: 'Tasks' }" :aria-label="t('返回')">
-            <ArrowLeftIcon aria-hidden="true" class="rtl:rotate-180" />
+            <ArrowLeftIcon aria-hidden="true" class="rtl:rotate-180"/>
           </RouterLink>
         </Button>
       </template>
@@ -163,8 +165,9 @@ onUnmounted(() => controller.abort())
         <Alert v-else-if="loadError" variant="destructive">
           <AlertDescription>{{ loadError }}</AlertDescription>
           <Button type="button" variant="outline" size="sm" @click="loadResources">{{
-            t('重试')
-          }}</Button>
+              t('重试')
+            }}
+          </Button>
         </Alert>
         <div class="flex flex-wrap items-end justify-between gap-3">
           <Field class="w-full sm:max-w-xs">
@@ -207,7 +210,9 @@ onUnmounted(() => controller.abort())
           <Field>
             <FieldLabel :for="`planning-vehicle-${row.id}`">{{ t('车辆') }}</FieldLabel>
             <Select v-model="row.vehicle" :disabled="loading || saving || !canLoadResources">
-              <SelectTrigger :id="`planning-vehicle-${row.id}`"><SelectValue /></SelectTrigger>
+              <SelectTrigger :id="`planning-vehicle-${row.id}`">
+                <SelectValue/>
+              </SelectTrigger>
               <SelectContent>
                 <SelectItem
                   v-for="vehicle in vehicles"
@@ -227,7 +232,9 @@ onUnmounted(() => controller.abort())
           <Field>
             <FieldLabel :for="`planning-driver-${row.id}`">{{ t('司机') }}</FieldLabel>
             <Select v-model="row.driver" :disabled="loading || saving || !canLoadResources">
-              <SelectTrigger :id="`planning-driver-${row.id}`"><SelectValue /></SelectTrigger>
+              <SelectTrigger :id="`planning-driver-${row.id}`">
+                <SelectValue/>
+              </SelectTrigger>
               <SelectContent>
                 <SelectItem
                   v-for="driver in drivers"
@@ -264,7 +271,7 @@ onUnmounted(() => controller.abort())
       </ComponentCard>
 
       <ComponentCard :title="t('已选任务')">
-        <TaskTable :tasks="tasks" :show-warehouse="currentUser?.role === 'system_admin'" />
+        <TaskTable :tasks="tasks" :show-warehouse="currentUser?.role === 'system_admin'"/>
       </ComponentCard>
     </form>
   </AdminLayout>

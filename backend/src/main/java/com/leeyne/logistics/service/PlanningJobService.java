@@ -3,21 +3,29 @@ package com.leeyne.logistics.service;
 import com.leeyne.logistics.dto.common.PageResponse;
 import com.leeyne.logistics.dto.request.PlanningSubmitRequest;
 import com.leeyne.logistics.dto.response.PlanningJobListItem;
+import com.leeyne.logistics.dto.response.TaskResponse;
 import com.leeyne.logistics.entity.*;
 import com.leeyne.logistics.exception.BusinessException;
 import com.leeyne.logistics.exception.ErrorCode;
 import com.leeyne.logistics.mapper.*;
 import com.leeyne.logistics.security.CurrentAccount;
 import com.leeyne.logistics.security.LoginUser;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -30,6 +38,10 @@ import java.util.*;
 @Service
 public class PlanningJobService {
 
+    @Value("${app.planning.amap.key:}")
+    private String amapKey;
+
+    private final RestClient amapClient;
     private final TaskMapper taskMapper;
     private final VehicleMapper vehicleMapper;
     private final UserMapper userMapper;
@@ -74,6 +86,9 @@ public class PlanningJobService {
             OffsetDateTime latestReturnAt
     ) {}
 
+    private record MapPoint(Long taskId, BigDecimal longitude, BigDecimal latitude) {}
+
+    private record MapRoute(long vehicleId, List<MapPoint> stops, List<List<List<BigDecimal>>> segments) {}
 
     public PlanningJobService(TaskMapper taskMapper, VehicleMapper vehicleMapper, UserMapper userMapper, CurrentAccount currentAccount, WarehouseMapper warehouseMapper, PlanningJobMapper planningJobMapper, ObjectMapper objectMapper, MessageSource messageSource) {
         this.taskMapper = taskMapper;
@@ -84,6 +99,15 @@ public class PlanningJobService {
         this.planningJobMapper = planningJobMapper;
         this.objectMapper = objectMapper;
         this.messageSource = messageSource;
+
+        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+        requestFactory.setConnectTimeout(3_000);
+        requestFactory.setReadTimeout(5_000);
+
+        this.amapClient = RestClient.builder()
+                .baseUrl("https://restapi.amap.com")
+                .requestFactory(requestFactory)
+                .build();
     }
 
     private void validateSelections(PlanningSubmitRequest request) {
@@ -395,8 +419,7 @@ public class PlanningJobService {
         return new PageResponse<>(records, total, page, size, Math.ceilDiv(total, size));
     }
 
-    @Transactional(readOnly = true)
-    public JsonNode getJobResult(long jobId) {
+    private PlanningJob requireAccessibleJob(long jobId) {
         if (jobId <= 0) {
             throw new BusinessException(ErrorCode.INVALID_ARGUMENT);
         }
@@ -407,9 +430,20 @@ public class PlanningJobService {
         }
 
         TaskService.resolveTaskWarehouseId(currentAccount.getLoginUser(), job.getWarehouseId());
+        return job;
+    }
+
+    @Transactional(readOnly = true)
+    public JsonNode getJobResult(long jobId) {
+        PlanningJob job = requireAccessibleJob(jobId);
 
         if ("failed".equals(job.getStatus())) {
-            return failedJobResult(job);
+            ObjectNode result = failedJobResult(job);
+            ObjectNode reasons = result.putObject("unassignedReasons");
+            for (JsonNode id : result.path("unassignedTaskIds")) {
+                reasons.put(Long.toString(id.asLong()), result.path("errorMessage").asText());
+            }
+            return withUnassignedTasks(result, job.getWarehouseId());
         }
 
         if (!"succeeded".equals(job.getStatus())) {
@@ -421,10 +455,226 @@ public class PlanningJobService {
             throw new IllegalStateException("Succeeded planning job has no result");
         }
 
-        return objectMapper.readTree(snapshot);
+        ObjectNode result = (ObjectNode) objectMapper.readTree(snapshot);
+        addRouteLabels(result, job.getWarehouseId());
+        addUnassignedReasons(result, job);
+        return withUnassignedTasks(result, job.getWarehouseId());
     }
 
-    private JsonNode failedJobResult(PlanningJob job) {
+    private void addRouteLabels(ObjectNode result, long warehouseId) {
+        Set<Long> vehicleIds = new HashSet<>();
+        Set<Long> driverIds = new HashSet<>();
+        Set<Long> taskIds = new HashSet<>();
+        for (JsonNode route : result.path("routes")) {
+            vehicleIds.add(route.path("vehicleId").asLong());
+            driverIds.add(route.path("driverId").asLong());
+            for (JsonNode stop : route.path("stops")) taskIds.add(stop.path("taskId").asLong());
+        }
+        Map<Long, String> names = new HashMap<>();
+        Map<Long, String> plates = new HashMap<>();
+        if (!vehicleIds.isEmpty()) {
+            for (Vehicle vehicle : vehicleMapper.findByIds(List.copyOf(vehicleIds))) {
+                plates.put(vehicle.getId(), vehicle.getPlateNumber());
+            }
+        }
+        if (!driverIds.isEmpty()) {
+            for (User driver : userMapper.findByIds(List.copyOf(driverIds))) {
+                names.put(driver.getId(), driver.getName());
+            }
+        }
+        Map<Long, String> codes = new HashMap<>();
+        if (!taskIds.isEmpty()) {
+            for (Task task : taskMapper.findDetailsByIds(warehouseId, List.copyOf(taskIds))) {
+                codes.put(task.getId(), TaskResponse.from(task).displayCode());
+            }
+        }
+        for (JsonNode route : result.path("routes")) {
+            ((ObjectNode) route).put("vehiclePlateNumber", plates.get(route.path("vehicleId").asLong()));
+            ((ObjectNode) route).put("driverName", names.get(route.path("driverId").asLong()));
+            for (JsonNode stop : route.path("stops")) {
+                ((ObjectNode) stop).put("taskDisplayCode", codes.get(stop.path("taskId").asLong()));
+            }
+        }
+    }
+
+    private void addUnassignedReasons(ObjectNode result, PlanningJob job) {
+        ObjectNode reasons = result.putObject("unassignedReasons");
+        if (result.path("unassignedTaskIds").isEmpty()) return;
+        var input = objectMapper.readValue(job.getInputSnapshot(), PlanningInputSnapshot.class);
+        String matrixSnapshot = planningJobMapper.findMatrixSnapshot(job.getId());
+        RoadMatrix matrix = matrixSnapshot == null ? null : objectMapper.readValue(matrixSnapshot, RoadMatrix.class);
+        Map<Long, TaskSnapshot> tasks = new HashMap<>();
+        for (TaskSnapshot task : input.tasks()) tasks.put(task.id(), task);
+
+        for (JsonNode id : result.path("unassignedTaskIds")) {
+            TaskSnapshot task = tasks.get(id.asLong());
+            String reason = "PLANNING_UNASSIGNED_SEARCH";
+            if (task != null) {
+                var capable = input.capacity().stream().filter(capacity ->
+                        task.weightKg().compareTo(capacity.capacityWeightKg()) <= 0
+                                && task.volumeM3().compareTo(capacity.capacityVolumeM3()) <= 0).toList();
+                if (capable.isEmpty()) {
+                    reason = "PLANNING_UNASSIGNED_CAPACITY";
+                } else if (matrix != null) {
+                    int node = matrix.taskIds().indexOf(task.id()) + 1;
+                    if (node > 0) {
+                        var arrival = input.departureAt().plusSeconds(matrix.travelSeconds()[0][node]);
+                        var start = arrival.isBefore(task.receiveStartAt()) ? task.receiveStartAt() : arrival;
+                        var finish = start.plusSeconds(task.serviceDurationSeconds());
+                        var returnAt = finish.plusSeconds(matrix.travelSeconds()[node][0]);
+                        if (finish.isAfter(task.receiveEndAt())) {
+                            reason = "PLANNING_UNASSIGNED_WINDOW";
+                        } else if (capable.stream().noneMatch(capacity -> !returnAt.isAfter(capacity.latestReturnAt()))) {
+                            reason = "PLANNING_UNASSIGNED_RETURN";
+                        }
+                    }
+                }
+            }
+            reasons.put(Long.toString(id.asLong()), messageSource.getMessage(reason, null, LocaleContextHolder.getLocale()));
+        }
+    }
+
+    public JsonNode getJobMapData(long jobId) {
+        PlanningJob job = requireAccessibleJob(jobId);
+        if (!"succeeded".equals(job.getStatus())) {
+            throw new BusinessException(ErrorCode.PLANNING_RESULT_NOT_READY);
+        }
+
+        String snapshot = planningJobMapper.findResultSnapshot(jobId);
+        if (snapshot == null) {
+            throw new IllegalStateException("Succeeded planning job has no result");
+        }
+
+        var result = objectMapper.readValue(snapshot, FixedMatrixPlanningSolver.Result.class);
+        List<MapRoute> routes = new ArrayList<>();
+
+        if ("amap_driving".equals(result.source()) && !result.routes().isEmpty()) {
+            var input = objectMapper.readValue(job.getInputSnapshot(), PlanningInputSnapshot.class);
+            for (var route : result.routes()) {
+                routes.add(buildMapRoute(input, route));
+            }
+        }
+
+        ObjectNode mapData = objectMapper.createObjectNode();
+        mapData.put("jobId", jobId);
+        mapData.put("source", result.source());
+        mapData.set("routes", objectMapper.valueToTree(routes));
+        return mapData;
+    }
+
+    private List<MapPoint> routeMapPoints(PlanningInputSnapshot input, FixedMatrixPlanningSolver.Route route) {
+        Map<Long, TaskSnapshot> tasksById = new HashMap<>();
+        for (TaskSnapshot task : input.tasks()) {
+            tasksById.put(task.id(), task);
+        }
+
+        WarehouseSnapshot warehouse = input.warehouse();
+        MapPoint depot = new MapPoint(null, warehouse.longitude(), warehouse.latitude());
+
+        List<MapPoint> points = new ArrayList<>();
+        points.add(depot);
+
+        for (var stop : route.stops()) {
+            TaskSnapshot task = tasksById.get(stop.taskId());
+            if (task == null) {
+                throw new IllegalStateException("Route stop is missing from the planning snapshot");
+            }
+            points.add(new MapPoint(task.id(), task.longitude(), task.latitude()));
+        }
+
+        points.add(depot);
+        return List.copyOf(points);
+    }
+
+    private MapRoute buildMapRoute(PlanningInputSnapshot input, FixedMatrixPlanningSolver.Route route) {
+        List<MapPoint> stops = routeMapPoints(input, route);
+        List<List<List<BigDecimal>>> segments = new ArrayList<>();
+
+        for (int i = 1; i < stops.size(); i++) {
+            List<List<BigDecimal>> segment = fetchRoadPolyline(stops.get(i - 1), stops.get(i));
+
+            if (!segment.isEmpty()) segments.add(segment);
+        }
+
+        return new MapRoute(route.vehicleId(), stops, List.copyOf(segments));
+    }
+
+    private List<List<BigDecimal>> parseRoadPolyline(JsonNode body) {
+        JsonNode steps = body.path("route").path("paths").path(0).path("steps");
+        if (!"1".equals(body.path("status").asText()) || !steps.isArray()) {
+            throw new BusinessException(ErrorCode.PLANNING_ROAD_DATA_UNAVAILABLE);
+        }
+
+        List<List<BigDecimal>> points = new ArrayList<>();
+
+        try {
+            for (JsonNode step : steps) {
+                for (String coordinate : step.path("polyline").asText().split(";")) {
+                    String[] pair = coordinate.split(",", -1);
+                    if (pair.length != 2) {
+                        throw new BusinessException(ErrorCode.PLANNING_ROAD_DATA_UNAVAILABLE);
+                    }
+
+                    List<BigDecimal> point = List.of(
+                            new BigDecimal(pair[0]).stripTrailingZeros(),
+                            new BigDecimal(pair[1]).stripTrailingZeros()
+                    );
+
+                    if (points.isEmpty() || !points.getLast().equals(point)) {
+                        points.add(point);
+                    }
+                }
+            }
+        } catch (NumberFormatException e) {
+            throw new BusinessException(ErrorCode.PLANNING_ROAD_DATA_UNAVAILABLE);
+        }
+
+        if (points.size() < 2) {
+            throw new BusinessException(ErrorCode.PLANNING_ROAD_DATA_UNAVAILABLE);
+        }
+
+        return List.copyOf(points);
+    }
+
+    private List<List<BigDecimal>> fetchRoadPolyline(MapPoint from, MapPoint to) {
+        String origin = toAmapCoordinate(from);
+        String destination = toAmapCoordinate(to);
+
+        if (origin.equals(destination)) return List.of();
+
+        if (amapKey.isBlank()) {
+            throw new BusinessException(ErrorCode.PLANNING_ROAD_DATA_UNAVAILABLE);
+        }
+
+        try {
+            String response = amapClient.get()
+                    .uri(uri -> uri.path("/v5/direction/driving")
+                            .queryParam("origin", origin)
+                            .queryParam("destination", destination)
+                            .queryParam("strategy", 0)
+                            .queryParam("show_fields", "polyline")
+                            .queryParam("key", amapKey)
+                            .build())
+                    .retrieve()
+                    .body(String.class);
+
+            if (response == null || response.isBlank()) {
+                throw new BusinessException(ErrorCode.PLANNING_ROAD_DATA_UNAVAILABLE);
+            }
+
+            return parseRoadPolyline(objectMapper.readTree(response));
+        } catch (RestClientException | JacksonException e) {
+            throw new BusinessException(ErrorCode.PLANNING_ROAD_DATA_UNAVAILABLE);
+        }
+    }
+
+    private String toAmapCoordinate(MapPoint point) {
+        return point.longitude().setScale(6, RoundingMode.HALF_UP).toPlainString()
+                + ","
+                + point.latitude().setScale(6, RoundingMode.HALF_UP).toPlainString();
+    }
+
+    private ObjectNode failedJobResult(PlanningJob job) {
         Locale locale = LocaleContextHolder.getLocale();
         String unknownReason = messageSource.getMessage("PLANNING_FAILURE_REASON_UNAVAILABLE", null, locale);
         String stopReason = job.getStopReason();
@@ -443,6 +693,17 @@ public class PlanningJobService {
                 unassigned.add(taskId.asLong());
             }
         }
+        return result;
+    }
+
+    private JsonNode withUnassignedTasks(ObjectNode result, long warehouseId) {
+        List<Long> ids = new ArrayList<>();
+        for (JsonNode id : result.path("unassignedTaskIds")) {
+            ids.add(id.asLong());
+        }
+        List<TaskResponse> tasks = ids.isEmpty() ? List.of() : taskMapper.findDetailsByIds(warehouseId, ids)
+                .stream().map(TaskResponse::from).toList();
+        result.set("unassignedTasks", objectMapper.valueToTree(tasks));
         return result;
     }
 

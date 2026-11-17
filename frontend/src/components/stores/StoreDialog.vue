@@ -109,7 +109,6 @@ async function changeStatus(enabled: boolean) {
 <template>
   <RecordDialog
     :label="t('门店')"
-    :description="t('填写门店资料和默认收货信息。')"
     :disable-hint="t('门店仍有待备齐或已备齐的任务时，系统会阻止停用。')"
     :record="record"
     :disabled="disabled"

@@ -62,6 +62,13 @@ defineProps<{
             t('状态')
           }}</TableCell>
           <TableCell
+            v-if="$slots.reason"
+            is-header
+            scope="col"
+            :class="listTableClasses.headerCell"
+            >{{ t('未安排原因') }}</TableCell
+          >
+          <TableCell
             v-if="$slots.actions"
             is-header
             scope="col"
@@ -88,7 +95,11 @@ defineProps<{
           <TableCell :class="listTableClasses.cell" class="whitespace-nowrap">{{
             task.businessDate
           }}</TableCell>
-          <TableCell :class="listTableClasses.cell">{{ task.storeNameSnapshot }}</TableCell>
+          <TableCell :class="listTableClasses.cell">
+            <span class="block max-w-48 truncate" :title="task.storeNameSnapshot">
+              {{ task.storeNameSnapshot }}
+            </span>
+          </TableCell>
           <TableCell :class="listTableClasses.cell" class="whitespace-nowrap"
             >{{ task.weightKg }} kg / {{ task.volumeM3 }} m³</TableCell
           >
@@ -104,6 +115,9 @@ defineProps<{
             <Badge :color="taskStatuses[task.status].color" size="sm">{{
               t(taskStatuses[task.status].label)
             }}</Badge>
+          </TableCell>
+          <TableCell v-if="$slots.reason" :class="listTableClasses.cell">
+            <slot name="reason" :task="task" />
           </TableCell>
           <TableCell v-if="$slots.actions" :class="listTableClasses.cell">
             <slot name="actions" :task="task" />

@@ -136,4 +136,7 @@ public interface PlanningJobMapper {
 
     @Select("select result_snapshot from planning_job_results where job_id = #{jobId}")
     String findResultSnapshot(@Param("jobId") long jobId);
+
+    @Select("select matrix_snapshot from planning_jobs where id = #{jobId}")
+    String findMatrixSnapshot(@Param("jobId") long jobId);
 }

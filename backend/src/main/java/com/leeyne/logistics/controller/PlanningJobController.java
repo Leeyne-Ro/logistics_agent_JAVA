@@ -39,6 +39,10 @@ public class PlanningJobController {
         return planningJobService.getJobResult(jobId);
     }
 
+    @GetMapping("/planning-jobs/{jobId}/map-data")
+    public JsonNode getJobMapData(@PathVariable("jobId") long jobId) {
+        return planningJobService.getJobMapData(jobId);
+    }
 
 
 }

@@ -148,7 +148,13 @@ class PlanningJobApiIntegrationTest extends MySqlIntegrationSupport {
         assertEquals("fixed_test", matrix.path("source").asText());
         var result = JSON.readTree(jdbc.queryForObject(
                 "select result_snapshot from planning_job_results where job_id=?", String.class, jobId));
-        assertEquals(result, data(send(HttpMethod.GET, resultPath, null, 200)));
+        var response = data(send(HttpMethod.GET, resultPath, null, 200));
+        assertEquals(result.path("source"), response.path("source"));
+        assertEquals(result.path("routes").size(), response.path("routes").size());
+        assertEquals(task, response.path("routes").get(0).path("stops").get(0).path("taskId").asLong());
+        assertEquals(result.path("unassignedTaskIds"), response.path("unassignedTaskIds"));
+        assertTrue(response.path("unassignedTasks").isArray());
+        assertTrue(response.path("unassignedTasks").isEmpty());
         var route = result.path("routes").get(0);
         assertEquals(2000, route.path("distanceMeters").asInt());
         assertEquals(task, route.path("stops").get(0).path("taskId").asLong());
@@ -178,6 +184,48 @@ class PlanningJobApiIntegrationTest extends MySqlIntegrationSupport {
         assertEquals(task, stops.get(0).path("taskId").asLong());
         assertEquals(1, result.path("unassignedTaskIds").size());
         assertEquals(oversizedTask, result.path("unassignedTaskIds").get(0).asLong());
+        assertEquals(1, result.path("unassignedTasks").size());
+        assertEquals(oversizedTask, result.path("unassignedTasks").get(0).path("id").asLong());
+        assertEquals("Exceeds the weight or volume capacity of every selected vehicle",
+                result.path("unassignedReasons").path(Long.toString(oversizedTask)).asText());
+        String driverName = jdbc.queryForObject("SELECT name FROM users WHERE id=?", String.class, driver);
+        assertEquals(driverName, result.path("routes").get(0).path("driverName").asText());
+        assertEquals("TEST001", result.path("routes").get(0).path("vehiclePlateNumber").asText());
+        String taskCode = data(send(HttpMethod.GET, "/tasks/" + task, null, 200)).path("displayCode").asText();
+        assertFalse(taskCode.isBlank());
+        assertEquals(taskCode, stops.get(0).path("taskDisplayCode").asText());
+    }
+
+    @Test
+    void missedReceivingWindowIsExplainedFromTheSavedPlanningInput() throws Exception {
+        jdbc.update("""
+                UPDATE delivery_tasks SET receive_window_start=?, receive_window_end=?, service_duration_seconds=60
+                WHERE id=?
+                """, departure.plusMinutes(1).withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime(),
+                departure.plusMinutes(5).withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime(), task);
+        long jobId = data(send(HttpMethod.POST, PATH, body(4), 202)).path("jobId").asLong();
+        processor.process(claimService.claimNext().orElseThrow());
+
+        assertEquals("succeeded", jobStatus(jobId));
+        var result = data(send(HttpMethod.GET, PATH + "/" + jobId + "/result", null, 200));
+        assertTrue(result.path("routes").isEmpty());
+        assertEquals("Direct travel at the planned departure would finish service after the receiving window",
+                result.path("unassignedReasons").path(Long.toString(task)).asText());
+    }
+
+    @Test
+    void returnDeadlineIsExplainedFromTheSavedPlanningInput() throws Exception {
+        var request = new java.util.HashMap<>(body(4));
+        request.put("vehicles", List.of(Map.of("vehicleId", vehicle, "driverId", driver,
+                "latestReturnAt", departure.plusMinutes(15).toString())));
+        long jobId = data(send(HttpMethod.POST, PATH, request, 202)).path("jobId").asLong();
+        processor.process(claimService.claimNext().orElseThrow());
+
+        assertEquals("succeeded", jobStatus(jobId));
+        var result = data(send(HttpMethod.GET, PATH + "/" + jobId + "/result", null, 200));
+        assertTrue(result.path("routes").isEmpty());
+        assertEquals("Direct delivery and return would exceed every eligible vehicle's return deadline",
+                result.path("unassignedReasons").path(Long.toString(task)).asText());
     }
 
     @Test
@@ -247,6 +295,13 @@ class PlanningJobApiIntegrationTest extends MySqlIntegrationSupport {
         assertTrue(details.path("routes").isEmpty());
         assertEquals(1, details.path("unassignedTaskIds").size());
         assertEquals(task, details.path("unassignedTaskIds").get(0).asLong());
+        var unassigned = details.path("unassignedTasks");
+        assertEquals(1, unassigned.size());
+        assertEquals(task, unassigned.get(0).path("id").asLong());
+        assertEquals("Warehouse", unassigned.get(0).path("warehouseName").asText());
+        assertEquals("Shop", unassigned.get(0).path("storeNameSnapshot").asText());
+        assertEquals("ready", unassigned.get(0).path("status").asText());
+        assertTrue(unassigned.get(0).path("receiveWindowStart").isString());
     }
 
     private Map<String, Object> body(int returnAfterHours) {

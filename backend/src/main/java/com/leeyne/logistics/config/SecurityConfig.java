@@ -102,7 +102,7 @@ public class SecurityConfig {
 
             authorize.requestMatchers(HttpMethod.POST, "/tasks", "/tasks/import/preview", "/tasks/import/confirm", "/planning-jobs").hasAnyAuthority("system_admin", "warehouse_admin", "dispatcher");
             authorize.requestMatchers(HttpMethod.PUT, "/tasks/{id}").hasAnyAuthority("system_admin", "warehouse_admin", "dispatcher");
-            authorize.requestMatchers(HttpMethod.GET, "/planning-jobs/{jobId}/result","/planning-jobs", "/tasks", "/tasks/store-options", "/tasks/{id}", "/tasks/import/template").hasAnyAuthority("system_admin", "warehouse_admin", "dispatcher");
+            authorize.requestMatchers(HttpMethod.GET, "/planning-jobs/{jobId}/map-data", "/planning-jobs/{jobId}/result","/planning-jobs", "/tasks", "/tasks/store-options", "/tasks/{id}", "/tasks/import/template").hasAnyAuthority("system_admin", "warehouse_admin", "dispatcher");
             authorize.requestMatchers(HttpMethod.PATCH, "/tasks/{id}/ready", "/tasks/{id}/cancel").hasAnyAuthority("system_admin", "warehouse_admin", "dispatcher");
             authorize.requestMatchers(HttpMethod.DELETE, "/tasks/{id}").hasAnyAuthority("system_admin", "warehouse_admin", "dispatcher");
 

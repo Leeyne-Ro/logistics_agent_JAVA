@@ -298,7 +298,6 @@ onUnmounted(() => controller.abort())
               <DialogContent class="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
                 <DialogHeader class="pe-8">
                   <DialogTitle>{{ t('新增配送任务') }}</DialogTitle>
-                  <DialogDescription>{{ t('填写收货门店、配送日期和货物信息。') }}</DialogDescription>
                 </DialogHeader>
                 <TaskForm
                   :warehouses="enabledWarehouses"

@@ -28,6 +28,16 @@ public interface TaskMapper {
     @Select(TASK_WITH_NAMES + "where t.id = #{id}")
     Task getTaskById(@Param("id") Long id);
 
+    @Select("<script>" + TASK_WITH_NAMES + """
+        where t.warehouse_id = #{warehouseId} and t.id in
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        order by t.id
+        </script>
+        """)
+    List<Task> findDetailsByIds(@Param("warehouseId") long warehouseId, @Param("ids") List<Long> ids);
+
     @Select("""
         <script>
         select * from delivery_tasks

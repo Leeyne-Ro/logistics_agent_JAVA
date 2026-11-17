@@ -162,9 +162,6 @@ onUnmounted(() => controller.abort())
     <DialogContent class="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-3xl">
       <DialogHeader class="pe-8">
         <DialogTitle>{{ t('CSV 批量导入任务') }}</DialogTitle>
-        <DialogDescription>
-          {{ t('下载模板并填写任务，上传预检通过后再确认导入。') }}
-        </DialogDescription>
       </DialogHeader>
 
       <form v-if="open" class="min-w-0 space-y-4" @submit.prevent="checkFile">
