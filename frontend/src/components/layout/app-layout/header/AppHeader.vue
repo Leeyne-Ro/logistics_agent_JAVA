@@ -96,7 +96,7 @@ onUnmounted(() => document.removeEventListener('fullscreenchange', syncFullscree
       to="/"
       class="min-w-0 truncate text-sm font-semibold text-gray-800 dark:text-white/90"
     >
-      {{ t('配送管理系统') }}
+      {{ t('Delivery Routes') }}
     </RouterLink>
 
     <div class="ms-auto flex shrink-0 items-center gap-1.5 sm:gap-2">

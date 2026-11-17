@@ -41,7 +41,7 @@ public interface UserMapper {
         </foreach>
         </script>
         """)
-    List<User> findPlanningUsersByIds(@Param("ids") List<Long> ids);    // 查询所选用户
+    List<User> findByIds(@Param("ids") List<Long> ids);    // 查询所选用户
 
     @Insert("""
             insert into users (username, name, phone, password_hash, role, warehouse_id, enabled, version, created_at, updated_at)

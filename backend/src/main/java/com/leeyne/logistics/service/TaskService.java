@@ -325,7 +325,6 @@ public class TaskService {
 
         if (deliveryChanged) existing.setStatus("pending_ready");
 
-        // Mapper 用原版本匹配记录，更新成功后由 SQL 递增版本。
         if (taskMapper.updateTask(existing) != 1) {
             throw new BusinessException(ErrorCode.DATA_VERSION_CONFLICT);
         }
@@ -370,16 +369,15 @@ public class TaskService {
             throw new BusinessException(ErrorCode.TASK_CANNOT_CANCEL);
         }
 
-        long operatorId = currentAccount.getLoginUser().getId();
-        int rows = taskMapper.cancelTask(
-                id, request.version(), request.reason().strip(), operatorId
-        );
+        long cancelBy = currentAccount.getLoginUser().getId();
 
-        if (rows != 1) {
+        if (taskMapper.cancelTask(
+                id, request.version(), request.reason().strip(), cancelBy
+        ) != 1) {
             throw new BusinessException(ErrorCode.DATA_VERSION_CONFLICT);
         }
 
-        if (operationLogMapper.insertTaskStatusChange(operatorId, task, "task_cancel", "cancelled") != 1) {
+        if (operationLogMapper.insertTaskStatusChange(cancelBy, task, "task_cancel", "cancelled") != 1) {
             throw new IllegalStateException("写入任务取消日志失败");
         }
 
@@ -403,13 +401,11 @@ public class TaskService {
         }
 
         // 删除并写日志
-        long actorId = currentAccount.getLoginUser().getId();
-
         if (taskMapper.deleteTask(id, version) != 1) {
             throw new BusinessException(ErrorCode.DATA_VERSION_CONFLICT);
         }
 
-        if (operationLogMapper.insertTaskDelete(actorId, task) != 1) {
+        if (operationLogMapper.insertTaskDelete(currentAccount.getLoginUser().getId(), task) != 1) {
             throw new IllegalStateException("写入配送任务删除日志失败");
         }
     }

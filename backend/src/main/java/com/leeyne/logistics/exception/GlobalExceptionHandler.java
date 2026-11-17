@@ -58,7 +58,8 @@ public class GlobalExceptionHandler {
                  USER_NOT_FOUND,
                  VEHICLE_NOT_FOUND,
                  STORE_NOT_FOUND,
-                 TASK_NOT_FOUND
+                 TASK_NOT_FOUND,
+                 PLANNING_JOB_NOT_FOUND
                     -> HttpStatus.NOT_FOUND;   // 404
 
             case WAREHOUSE_LOCATION_DUPLICATE,
@@ -78,12 +79,15 @@ public class GlobalExceptionHandler {
                  PLANNING_TASK_NOT_READY,
                  PLANNING_VEHICLE_UNAVAILABLE,
                  PLANNING_DRIVER_UNAVAILABLE,
-                 PLANNING_REQUEST_KEY_CONFLICT
+                 PLANNING_REQUEST_KEY_CONFLICT,
+                 PLANNING_RESULT_NOT_READY
                     -> HttpStatus.CONFLICT;    // 409
 
             case AUTHENTICATION_REQUIRED, LOGIN_FAILED -> HttpStatus.UNAUTHORIZED;      // 401
 
             case ACCESS_DENIED, CSRF_INVALID -> HttpStatus.FORBIDDEN;
+
+            case PLANNING_ROAD_DATA_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
         };
 
         String message = messageSource.getMessage(errorCode.name(), null, locale);

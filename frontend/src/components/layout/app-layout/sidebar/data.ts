@@ -15,4 +15,5 @@ export const navItems: NavItem[] = [
   { icon: CartIcon, name: '门店管理', path: '/stores' },
   { icon: TruckDeliveryIcon, name: '车辆管理', path: '/vehicles' },
   { icon: TaskIcon, name: '配送任务', path: '/tasks' },
+  { icon: TruckDeliveryIcon, name: '批次管理', path: '/batches' },
 ]

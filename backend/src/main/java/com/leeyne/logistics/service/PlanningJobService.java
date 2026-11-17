@@ -12,6 +12,9 @@ import com.leeyne.logistics.security.LoginUser;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.context.MessageSource;
+import org.springframework.context.i18n.LocaleContextHolder;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
@@ -34,11 +37,12 @@ public class PlanningJobService {
     private final WarehouseMapper warehouseMapper;
     private final PlanningJobMapper planningJobMapper;
     private final ObjectMapper objectMapper;
+    private final MessageSource messageSource;
 
     private record SelectedCapacity(Vehicle vehicle, User driver, OffsetDateTime latestReturnAt) {}     // 运力
 
     // 规划输入涉及到的快照，仓库、任务、运力
-    private record PlanningInputSnapshot(
+    record PlanningInputSnapshot(
             WarehouseSnapshot warehouse,        // 仓库
             LocalDate businessDate,             // 配送日期
             OffsetDateTime departureAt,         // 出发时间
@@ -46,9 +50,9 @@ public class PlanningJobService {
             List<CapacitySnapshot> capacity     // 运力
     ) {}
 
-    private record WarehouseSnapshot(long id, int version, BigDecimal longitude, BigDecimal latitude) {}
+    record WarehouseSnapshot(long id, int version, BigDecimal longitude, BigDecimal latitude) {}
 
-    private record TaskSnapshot(
+    record TaskSnapshot(
             long id,
             int version,
             BigDecimal longitude,
@@ -60,7 +64,7 @@ public class PlanningJobService {
             int serviceDurationSeconds
     ) {}
 
-    private record CapacitySnapshot(
+    record CapacitySnapshot(
             long vehicleId,
             int vehicleVersion,
             long driverId,
@@ -71,7 +75,7 @@ public class PlanningJobService {
     ) {}
 
 
-    public PlanningJobService(TaskMapper taskMapper, VehicleMapper vehicleMapper, UserMapper userMapper, CurrentAccount currentAccount, WarehouseMapper warehouseMapper, PlanningJobMapper planningJobMapper, ObjectMapper objectMapper) {
+    public PlanningJobService(TaskMapper taskMapper, VehicleMapper vehicleMapper, UserMapper userMapper, CurrentAccount currentAccount, WarehouseMapper warehouseMapper, PlanningJobMapper planningJobMapper, ObjectMapper objectMapper, MessageSource messageSource) {
         this.taskMapper = taskMapper;
         this.vehicleMapper = vehicleMapper;
         this.userMapper = userMapper;
@@ -79,6 +83,7 @@ public class PlanningJobService {
         this.warehouseMapper = warehouseMapper;
         this.planningJobMapper = planningJobMapper;
         this.objectMapper = objectMapper;
+        this.messageSource = messageSource;
     }
 
     private void validateSelections(PlanningSubmitRequest request) {
@@ -154,7 +159,7 @@ public class PlanningJobService {
         for (Vehicle vehicle : vehicleMapper.findByIds(vehicleIds)) {
             vehiclesById.put(vehicle.getId(), vehicle);
         }
-        for (User user : userMapper.findPlanningUsersByIds(driverIds)) {
+        for (User user : userMapper.findByIds(driverIds)) {
             usersById.put(user.getId(), user);
         }
 
@@ -265,8 +270,6 @@ public class PlanningJobService {
         }catch (NoSuchAlgorithmException e){
             throw new IllegalStateException("SHA-256 不可用",e);
         }
-
-
     }
     
     // 锁定仓库 → 检查请求键 → 锁定并校验任务 → 保存作业 → 更新规划标记
@@ -280,6 +283,7 @@ public class PlanningJobService {
         long warehouseId = resolveSelectedWarehouse(selectedTasks, loginUser);
         String requestHash = computeRequestHash(request);
 
+        // 锁仓库
         Warehouse warehouse = warehouseMapper.getWarehouseByIdForUpdate(warehouseId);
         if (warehouse == null) {
             throw new BusinessException(ErrorCode.WAREHOUSE_NOT_FOUND);
@@ -312,6 +316,7 @@ public class PlanningJobService {
         LocalDate businessDate = validateTasksForNewJob(lockedTasks);
         var capacity = loadSelectedCapacity(warehouseId, request.vehicles());
 
+        // 保存快照
         var snapshot = buildInputSnapshot(
                 warehouse,
                 businessDate,
@@ -333,9 +338,10 @@ public class PlanningJobService {
                         .withOffsetSameInstant(ZoneOffset.UTC)
                         .toLocalDateTime()
         );
-        job.setInputSnapshot(objectMapper.writeValueAsString(snapshot));
-        job.setSolverOptions("{}");     // 先留空， 接入后台求解配置时再填实际参数
+        job.setInputSnapshot(objectMapper.writeValueAsString(snapshot));        // JSON格式
+        job.setSolverOptions("{}");
 
+        // 开始规划
         if (planningJobMapper.insertQueued(job) != 1 || job.getId() == null) {
             throw new IllegalStateException("写入规划作业失败");
         }
@@ -376,14 +382,68 @@ public class PlanningJobService {
         long offset = (page - 1L) * size;
 
         long total = planningJobMapper.countByWarehouse(queryWarehouseId);
-        List<PlanningJobListItem> records = planningJobMapper
-                .selectPage(queryWarehouseId, offset, size)
+
+        String failureMessage = messageSource.getMessage("PROCESSING_FAILED", null, LocaleContextHolder.getLocale());
+
+        List<PlanningJobListItem> records = planningJobMapper.selectPage(queryWarehouseId, offset, size)
                 .stream()
-                .map(PlanningJobListItem::from)
-                .toList();
+                .map(job -> PlanningJobListItem.from(
+                        job,
+                        "failed".equals(job.getStatus()) ? failureMessage : null
+                )).toList();
 
         return new PageResponse<>(records, total, page, size, Math.ceilDiv(total, size));
     }
 
+    @Transactional(readOnly = true)
+    public JsonNode getJobResult(long jobId) {
+        if (jobId <= 0) {
+            throw new BusinessException(ErrorCode.INVALID_ARGUMENT);
+        }
+
+        PlanningJob job = planningJobMapper.findJobById(jobId);
+        if (job == null) {
+            throw new BusinessException(ErrorCode.PLANNING_JOB_NOT_FOUND);
+        }
+
+        TaskService.resolveTaskWarehouseId(currentAccount.getLoginUser(), job.getWarehouseId());
+
+        if ("failed".equals(job.getStatus())) {
+            return failedJobResult(job);
+        }
+
+        if (!"succeeded".equals(job.getStatus())) {
+            throw new BusinessException(ErrorCode.PLANNING_RESULT_NOT_READY);
+        }
+
+        String snapshot = planningJobMapper.findResultSnapshot(jobId);
+        if (snapshot == null) {
+            throw new IllegalStateException("Succeeded planning job has no result");
+        }
+
+        return objectMapper.readTree(snapshot);
+    }
+
+    private JsonNode failedJobResult(PlanningJob job) {
+        Locale locale = LocaleContextHolder.getLocale();
+        String unknownReason = messageSource.getMessage("PLANNING_FAILURE_REASON_UNAVAILABLE", null, locale);
+        String stopReason = job.getStopReason();
+        String failureMessage = stopReason == null || "PROCESSING_FAILED".equals(stopReason)
+                ? unknownReason
+                : messageSource.getMessage(stopReason, null, unknownReason, locale);
+
+        var result = objectMapper.createObjectNode();
+        result.put("status", "failed");
+        result.put("errorMessage", failureMessage);
+        result.putArray("routes");
+        var unassigned = result.putArray("unassignedTaskIds");
+        for (JsonNode task : objectMapper.readTree(job.getInputSnapshot()).path("tasks")) {
+            JsonNode taskId = task.path("id");
+            if (taskId.isIntegralNumber()) {
+                unassigned.add(taskId.asLong());
+            }
+        }
+        return result;
+    }
 
 }

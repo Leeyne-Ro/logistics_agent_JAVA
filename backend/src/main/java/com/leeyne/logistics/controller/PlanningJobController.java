@@ -8,6 +8,7 @@ import com.leeyne.logistics.service.PlanningJobService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
+import tools.jackson.databind.JsonNode;
 
 @RestController
 @RequestMapping
@@ -31,6 +32,11 @@ public class PlanningJobController {
             @RequestParam(name = "size", defaultValue = "15") int size
     ) {
         return planningJobService.getJobPage(warehouseId, page, size);
+    }
+
+    @GetMapping("/planning-jobs/{jobId}/result")
+    public JsonNode getJobResult(@PathVariable("jobId") long jobId) {
+        return planningJobService.getJobResult(jobId);
     }
 
 

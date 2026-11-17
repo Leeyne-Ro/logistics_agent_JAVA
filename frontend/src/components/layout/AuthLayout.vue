@@ -26,7 +26,7 @@ import ThemeToggler from '@/components/full-width-pages/auth/ThemeToggler.vue'
               <img width="231" height="48" src="/images/logo/auth-logo.svg" alt="Logo" />
             </RouterLink>
             <p class="text-center text-gray-400 dark:text-white/60">
-              {{ t('配送管理系统') }}
+              {{ t('Delivery Routes') }}
             </p>
           </div>
         </div>

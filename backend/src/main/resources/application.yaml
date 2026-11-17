@@ -33,3 +33,9 @@ mybatis:
   configuration:
     map-underscore-to-camel-case: true  # 数据库下划线字段映射为Java驼峰属性
 
+
+app:
+  planning:
+    amap:
+      enabled: "${AMAP_ENABLED:false}"
+      key: "${AMAP_WEB_SERVICE_KEY:}"

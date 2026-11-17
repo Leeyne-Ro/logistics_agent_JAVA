@@ -8,7 +8,7 @@ import AdminLayout from '@/components/layout/AdminLayout.vue'
 <template>
   <AdminLayout>
     <PageBreadcrumb :page-title="t('工作台')" />
-    <ComponentCard :title="t('配送管理系统')">
+    <ComponentCard :title="t('Delivery Routes')">
       <p class="text-sm text-gray-600 dark:text-gray-400">
         {{ t('仓库、门店、车辆和配送任务将从这里进入。') }}
       </p>

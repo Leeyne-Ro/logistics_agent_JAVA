@@ -30,20 +30,24 @@ public interface PlanningJobMapper {
     String JOB_FILTERS = """
         <where>
             <if test="warehouseId != null">
-                warehouse_id = #{warehouseId}
+                j.warehouse_id = #{warehouseId}
             </if>
         </where>
         """;
 
-    @Select("<script>select count(*) from planning_jobs " + JOB_FILTERS + "</script>")
+    @Select("<script>select count(*) from planning_jobs j " + JOB_FILTERS + "</script>")
     long countByWarehouse(@Param("warehouseId") Long warehouseId);
 
     @Select("""
         <script>
-        select id, warehouse_id, business_date, requested_by, task_count, planned_departure_at, status, created_at
-        from planning_jobs
+        select j.id, j.warehouse_id, w.name as warehouse_name, j.business_date,
+               j.requested_by, u.name as requested_by_name, j.task_count,
+               j.planned_departure_at, j.status, j.created_at
+        from planning_jobs j
+        left join warehouses w on w.id = j.warehouse_id
+        left join users u on u.id = j.requested_by
         """ + JOB_FILTERS + """
-        order by created_at desc, id desc
+        order by j.created_at desc, j.id desc
         limit #{size} offset #{offset}
         </script>
         """)
@@ -52,4 +56,84 @@ public interface PlanningJobMapper {
             @Param("offset") long offset,
             @Param("size") int size
     );
+
+    @Select("""
+        select id
+        from planning_jobs
+        where status = 'queued'
+        or (status = 'running' and lease_expires_at <= utc_timestamp(6))
+        order by created_at, id
+        limit 1
+        """)
+    Long findNextClaimableId();
+
+    @Update("""
+        update planning_jobs
+        set status = 'running',
+            stage = null,
+            execution_token = #{token},
+            lease_expires_at = timestampadd(second, #{leaseSeconds}, utc_timestamp(6)),
+            started_at = coalesce(started_at, utc_timestamp(6)),
+            updated_at = utc_timestamp(6)
+        where id = #{id}
+          and (
+              status = 'queued'
+              or (status = 'running' and lease_expires_at <= utc_timestamp(6))
+          )
+        """)
+    int claim(
+            @Param("id") long id,
+            @Param("token") String token,
+            @Param("leaseSeconds") int leaseSeconds
+    );
+
+    @Update("""
+        update planning_jobs
+        set status = 'failed',
+            stop_reason = #{reason},
+            error_message = #{message},
+            execution_token = null,
+            lease_expires_at = null,
+            finished_at = utc_timestamp(6),
+            updated_at = utc_timestamp(6)
+        where id = #{id}
+          and status = 'running'
+          and execution_token = #{token}
+          and lease_expires_at > utc_timestamp(6)
+        """)
+    int markFailed(
+            @Param("id") long id,
+            @Param("token") String token,
+            @Param("reason") String reason,
+            @Param("message") String message
+    );
+
+    String ACTIVE_EXECUTION = """
+            where id = #{id} and status = 'running'
+              and execution_token = #{token}
+              and lease_expires_at > utc_timestamp(6)
+            """;
+
+    @Select("select * from planning_jobs " + ACTIVE_EXECUTION)
+    PlanningJob findActiveExecution(@Param("id") long id, @Param("token") String token);
+
+    @Update("""
+            update planning_jobs
+            set status = 'succeeded', stage = null, matrix_snapshot = #{matrix},
+                execution_token = null, lease_expires_at = null,
+                finished_at = utc_timestamp(6), updated_at = utc_timestamp(6)
+            """ + ACTIVE_EXECUTION)
+    int markSucceeded(@Param("id") long id, @Param("token") String token, @Param("matrix") String matrix);
+
+    @Insert("""
+            insert into planning_job_results (job_id, result_snapshot, created_at)
+            values (#{jobId}, #{result}, utc_timestamp(6))
+            """)
+    int insertResult(@Param("jobId") long jobId, @Param("result") String result);
+
+    @Select("select id, warehouse_id, status, input_snapshot, stop_reason from planning_jobs where id = #{jobId}")
+    PlanningJob findJobById(@Param("jobId") long jobId);
+
+    @Select("select result_snapshot from planning_job_results where job_id = #{jobId}")
+    String findResultSnapshot(@Param("jobId") long jobId);
 }

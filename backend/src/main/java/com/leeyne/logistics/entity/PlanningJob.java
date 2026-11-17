@@ -6,8 +6,10 @@ import java.time.LocalDateTime;
 public class PlanningJob {
     private Long id;
     private Long warehouseId;
+    private String warehouseName;
     private LocalDate businessDate;
     private Long requestedBy;
+    private String requestedByName;
     private String requestKey;
     private String requestHash;
     private Integer taskCount;
@@ -15,6 +17,7 @@ public class PlanningJob {
     private String inputSnapshot;
     private String solverOptions;
     private String status;
+    private String stopReason;
     private LocalDateTime createdAt;
 
     public Long getId() {
@@ -33,6 +36,14 @@ public class PlanningJob {
         this.warehouseId = warehouseId;
     }
 
+    public String getWarehouseName() {
+        return warehouseName;
+    }
+
+    public void setWarehouseName(String warehouseName) {
+        this.warehouseName = warehouseName;
+    }
+
     public LocalDate getBusinessDate() {
         return businessDate;
     }
@@ -47,6 +58,14 @@ public class PlanningJob {
 
     public void setRequestedBy(Long requestedBy) {
         this.requestedBy = requestedBy;
+    }
+
+    public String getRequestedByName() {
+        return requestedByName;
+    }
+
+    public void setRequestedByName(String requestedByName) {
+        this.requestedByName = requestedByName;
     }
 
     public String getRequestKey() {
@@ -103,6 +122,14 @@ public class PlanningJob {
 
     public void setStatus(String status) {
         this.status = status;
+    }
+
+    public String getStopReason() {
+        return stopReason;
+    }
+
+    public void setStopReason(String stopReason) {
+        this.stopReason = stopReason;
     }
 
     public LocalDateTime getCreatedAt() {

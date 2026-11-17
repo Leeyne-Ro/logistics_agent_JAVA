@@ -75,6 +75,36 @@ const router = createRouter({
       meta: { title: '登录' },
     },
     {
+      path: '/tasks/planning',
+      name: 'Planning',
+      component: () => import('@/views/Planning/PlanningPage.vue'),
+      meta: {
+        title: '路线规划',
+        requiresAuth: true,
+        roles: ['system_admin', 'warehouse_admin', 'dispatcher'],
+      },
+    },
+    {
+      path: '/batches',
+      name: 'Batches',
+      component: () => import('@/views/Planning/BatchManagement.vue'),
+      meta: {
+        title: '批次管理',
+        requiresAuth: true,
+        roles: ['system_admin', 'warehouse_admin', 'dispatcher'],
+      },
+    },
+    {
+      path: '/batches/planning/:jobId(\\d+)',
+      name: 'PlanningResult',
+      component: () => import('@/views/Planning/PlanningResultPage.vue'),
+      meta: {
+        title: '规划结果',
+        requiresAuth: true,
+        roles: ['system_admin', 'warehouse_admin', 'dispatcher'],
+      },
+    },
+    {
       path: '/:pathMatch(.*)*',
       name: 'NotFound',
       component: () => import('@/views/Errors/FourZeroFour.vue'),

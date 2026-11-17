@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { t } from '@/i18n'
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { errorMessage } from '@/api/client'
 import { currentUser } from '@/api/session'
 import {
@@ -21,15 +22,16 @@ import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import AdminLayout from '@/components/layout/AdminLayout.vue'
 import TaskDetailsDialog from '@/components/tasks/TaskDetailsDialog.vue'
 import TaskForm from '@/components/tasks/TaskForm.vue'
+import TaskTable from '@/components/tasks/TaskTable.vue'
 import TaskImportDialog from '@/components/tasks/TaskImportDialog.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
@@ -44,8 +46,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { Table, TableBody, TableCell, TableHeader, TableRow } from '@/components/ui/table'
-import { formatReceiveTime, formatServiceDuration } from '@/utils/taskTime'
 
 const defaultFilters = { status: 'all' as TaskStatus | 'all', businessDate: '', warehouseId: 'all' }
 const filters = reactive({ ...defaultFilters })
@@ -58,6 +58,8 @@ const currentPage = ref(1)
 const totalPages = ref(0)
 const total = ref(0)
 const controller = new AbortController()
+const router = useRouter()
+const planningSubmitted = ref(false)
 
 const isSystemAdmin = computed(() => currentUser.value?.role === 'system_admin')
 const warehouses = ref<WarehouseOption[]>([])
@@ -154,6 +156,23 @@ function setRowSelection(id: number, checked: boolean) {
   else selectedIds.value.delete(id)
 }
 
+function openPlanning() {
+  const selected = tasks.value.filter((task) => selectedIds.value.has(task.id))
+  const first = selected[0]
+  const account = currentUser.value
+  if (!first || !account) return
+  if (selected.some((task) => task.status !== 'ready'
+    || task.warehouseId !== first.warehouseId || task.businessDate !== first.businessDate)) {
+    showNotice(t('请选择同一仓库、同一配送日期的已备齐任务。'), 'destructive')
+    return
+  }
+
+  void router.push({
+    name: 'Planning',
+    state: { planningSelection: { accountId: account.id, tasks: selected.map((task) => ({ ...task })) } },
+  })
+}
+
 function setCreateOpen(open: boolean) {
   if (creating.value) return
   createOpen.value = open
@@ -185,6 +204,10 @@ function refreshAfterImport(count: number) {
 }
 
 onMounted(() => {
+  if (window.history.state?.planningSubmitted) {
+    planningSubmitted.value = true
+    window.history.replaceState({ ...window.history.state, planningSubmitted: false }, '')
+  }
   void loadTasks()
   void loadWarehouses()
 })
@@ -196,6 +219,18 @@ onUnmounted(() => controller.abort())
     <PageBreadcrumb :page-title="t('配送任务')" />
 
     <OperationNotice v-model="notice" />
+
+    <Dialog v-model:open="planningSubmitted">
+      <DialogContent>
+        <DialogHeader class="pe-8">
+          <DialogTitle>{{ t('规划已提交') }}</DialogTitle>
+          <DialogDescription>{{ t('可在「批次管理 → 规划记录」查看进度。') }}</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button @click="planningSubmitted = false">{{ t('知道了') }}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
 
     <ComponentCard :title="t('任务列表')">
       <div class="flex flex-wrap items-end justify-between gap-4">
@@ -253,27 +288,32 @@ onUnmounted(() => controller.abort())
             :initial-warehouse-id="initialWarehouseId"
             @imported="refreshAfterImport"
           />
-          <Dialog :open="createOpen" @update:open="setCreateOpen">
-            <DialogTrigger as-child>
-              <Button :disabled="loading || creating || loadingWarehouses || !!warehouseError">
-                {{ t('新增任务') }}
-              </Button>
-            </DialogTrigger>
-            <DialogContent class="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
-              <DialogHeader class="pe-8">
-                <DialogTitle>{{ t('新增配送任务') }}</DialogTitle>
-                <DialogDescription>{{ t('填写收货门店、配送日期和货物信息。') }}</DialogDescription>
-              </DialogHeader>
-              <TaskForm
-                :warehouses="enabledWarehouses"
-                :initial-warehouse-id="initialWarehouseId"
-                :initial-business-date="appliedFilters.businessDate"
-                :busy="creating"
-                @submit="saveNewTask"
-                @close="setCreateOpen(false)"
-              />
-            </DialogContent>
-          </Dialog>
+          <div class="grid shrink-0 grid-cols-2 gap-2">
+            <Dialog :open="createOpen" @update:open="setCreateOpen">
+              <DialogTrigger as-child>
+                <Button class="w-full" :disabled="loading || creating || loadingWarehouses || !!warehouseError">
+                  {{ t('新增任务') }}
+                </Button>
+              </DialogTrigger>
+              <DialogContent class="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
+                <DialogHeader class="pe-8">
+                  <DialogTitle>{{ t('新增配送任务') }}</DialogTitle>
+                  <DialogDescription>{{ t('填写收货门店、配送日期和货物信息。') }}</DialogDescription>
+                </DialogHeader>
+                <TaskForm
+                  :warehouses="enabledWarehouses"
+                  :initial-warehouse-id="initialWarehouseId"
+                  :initial-business-date="appliedFilters.businessDate"
+                  :busy="creating"
+                  @submit="saveNewTask"
+                  @close="setCreateOpen(false)"
+                />
+              </DialogContent>
+            </Dialog>
+            <Button class="w-full" :disabled="loading || !selectedIds.size" @click="openPlanning">
+              {{ t('规划') }}
+            </Button>
+          </div>
         </div>
       </div>
 
@@ -302,104 +342,38 @@ onUnmounted(() => controller.abort())
         {{ t('暂无符合条件的配送任务。') }}
       </p>
 
-      <div
-        v-if="tasks.length"
-        class="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800"
-        :aria-busy="loading"
+      <TaskTable
+        :tasks="tasks"
+        :show-warehouse="isSystemAdmin"
+        :loading="loading"
+        :selected-ids="selectedIds"
       >
-        <Table class="text-start text-sm text-gray-700 dark:text-gray-300">
-          <TableHeader
-            class="border-b border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-white/5"
-          >
-            <TableRow class="whitespace-nowrap">
-              <TableCell is-header scope="col" class="px-4 py-3">
-                <Checkbox
-                  :aria-label="t('选择当前页所有任务')"
-                  :model-value="selectAllState"
-                  :disabled="loading || !!loadError"
-                  @change="setPageSelection"
-                />
-              </TableCell>
-              <TableCell is-header scope="col" class="px-4 py-3 text-start">{{
-                t('任务编号')
-              }}</TableCell>
-              <TableCell v-if="isSystemAdmin" is-header scope="col" class="px-4 py-3 text-start">{{
-                t('发出仓库')
-              }}</TableCell>
-              <TableCell is-header scope="col" class="px-4 py-3 text-start">{{
-                t('配送日期')
-              }}</TableCell>
-              <TableCell is-header scope="col" class="px-4 py-3 text-start">{{
-                t('收货门店')
-              }}</TableCell>
-              <TableCell is-header scope="col" class="px-4 py-3 text-start">{{
-                t('重量 / 体积')
-              }}</TableCell>
-              <TableCell is-header scope="col" class="px-4 py-3 text-start">{{
-                t('收货时间段')
-              }}</TableCell>
-              <TableCell is-header scope="col" class="px-4 py-3 text-start">{{
-                t('服务时长')
-              }}</TableCell>
-              <TableCell is-header scope="col" class="px-4 py-3 text-start">{{
-                t('状态')
-              }}</TableCell>
-              <TableCell is-header scope="col" class="px-4 py-3 text-start">{{
-                t('操作')
-              }}</TableCell>
-            </TableRow>
-          </TableHeader>
-          <TableBody class="divide-y divide-gray-100 dark:divide-gray-800">
-            <TableRow
-              v-for="task in tasks"
-              :key="task.id"
-              :class="{ 'bg-brand-25 dark:bg-brand-500/10': selectedIds.has(task.id) }"
-            >
-              <TableCell class="px-4 py-3">
-                <Checkbox
-                  :aria-label="t`选择任务 ${task.displayCode}`"
-                  :model-value="selectedIds.has(task.id)"
-                  :disabled="loading || !!loadError"
-                  @change="setRowSelection(task.id, $event)"
-                />
-              </TableCell>
-              <TableCell class="px-4 py-3 font-medium whitespace-nowrap">{{
-                task.displayCode
-              }}</TableCell>
-              <TableCell v-if="isSystemAdmin" class="px-4 py-3">{{
-                task.warehouseName || '—'
-              }}</TableCell>
-              <TableCell class="px-4 py-3 whitespace-nowrap">{{ task.businessDate }}</TableCell>
-              <TableCell class="px-4 py-3">{{ task.storeNameSnapshot }}</TableCell>
-              <TableCell class="px-4 py-3 whitespace-nowrap"
-                >{{ task.weightKg }} kg / {{ task.volumeM3 }} m³</TableCell
-              >
-              <TableCell class="px-4 py-3 whitespace-nowrap">
-                {{ formatReceiveTime(task.receiveWindowStart) }}–{{
-                  formatReceiveTime(task.receiveWindowEnd)
-                }}
-              </TableCell>
-              <TableCell class="px-4 py-3 whitespace-nowrap">{{
-                formatServiceDuration(task.serviceDurationSeconds)
-              }}</TableCell>
-              <TableCell class="px-4 py-3">
-                <Badge :color="taskStatuses[task.status].color" size="sm">{{
-                  t(taskStatuses[task.status].label)
-                }}</Badge>
-              </TableCell>
-              <TableCell class="px-4 py-3">
-                <TaskDetailsDialog
-                  :task="task"
-                  :disabled="loading || !!loadError"
-                  @changed="refreshAfterChange"
-                  @failed="showNotice($event, 'destructive')"
-                  @refresh="loadTasks()"
-                />
-              </TableCell>
-            </TableRow>
-          </TableBody>
-        </Table>
-      </div>
+        <template #selection-header>
+          <Checkbox
+            :aria-label="t('选择当前页所有任务')"
+            :model-value="selectAllState"
+            :disabled="loading || !!loadError"
+            @change="setPageSelection"
+          />
+        </template>
+        <template #selection="{ task }">
+          <Checkbox
+            :aria-label="t`选择任务 ${task.displayCode}`"
+            :model-value="selectedIds.has(task.id)"
+            :disabled="loading || !!loadError"
+            @change="setRowSelection(task.id, $event)"
+          />
+        </template>
+        <template #actions="{ task }">
+          <TaskDetailsDialog
+            :task="task"
+            :disabled="loading || !!loadError"
+            @changed="refreshAfterChange"
+            @failed="showNotice($event, 'destructive')"
+            @refresh="loadTasks()"
+          />
+        </template>
+      </TaskTable>
 
       <div
         v-if="!loading || totalPages > 1"

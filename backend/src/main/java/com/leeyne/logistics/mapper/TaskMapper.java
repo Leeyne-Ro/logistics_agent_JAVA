@@ -51,7 +51,7 @@ public interface TaskMapper {
         for update
         </script>
         """)
-    List<Task> findByIdsForUpdate(@Param("ids") List<Long> ids);
+    List<Task> findByIdsForUpdate(@Param("ids") List<Long> ids);    // 规划时，锁任务
 
     @Update("""
         <script>

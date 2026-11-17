@@ -17,6 +17,8 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.doThrow;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class PlanningJobApiIntegrationTest extends MySqlIntegrationSupport {
     private static final String PATH = "/planning-jobs";
@@ -134,6 +136,8 @@ class PlanningJobApiIntegrationTest extends MySqlIntegrationSupport {
     @Test
     void fixedMatrixProcessingPersistsResultAndLeavesTasksUnassigned() throws Exception {
         long jobId = data(send(HttpMethod.POST, PATH, body(4), 202)).path("jobId").asLong();
+        String resultPath = PATH + "/" + jobId + "/result";
+        error(HttpMethod.GET, resultPath, null, 409, "PLANNING_RESULT_NOT_READY");
         var claim = claimService.claimNext().orElseThrow();
         processor.process(claim);
         processor.process(claim);
@@ -144,12 +148,59 @@ class PlanningJobApiIntegrationTest extends MySqlIntegrationSupport {
         assertEquals("fixed_test", matrix.path("source").asText());
         var result = JSON.readTree(jdbc.queryForObject(
                 "select result_snapshot from planning_job_results where job_id=?", String.class, jobId));
+        assertEquals(result, data(send(HttpMethod.GET, resultPath, null, 200)));
         var route = result.path("routes").get(0);
         assertEquals(2000, route.path("distanceMeters").asInt());
         assertEquals(task, route.path("stops").get(0).path("taskId").asLong());
         assertEquals(0, result.path("unassignedTaskIds").size());
         assertEquals("ready", jdbc.queryForObject(
                 "select status from delivery_tasks where id=?", String.class, task));
+    }
+
+    @Test
+    void partialPlanSucceedsAndReturnsRoutesAlongsideUnassignedTasks() throws Exception {
+        long storeId = jdbc.queryForObject("SELECT store_id FROM delivery_tasks WHERE id=?", Long.class, task);
+        long oversizedTask = data(send(HttpMethod.POST, "/tasks", Map.of(
+                "warehouseId", warehouse, "storeId", storeId, "businessDate", departure.toLocalDate().toString(),
+                "weightKg", 1001, "volumeM3", 1, "receiveWindowStart", "09:00:00",
+                "receiveWindowEnd", "12:00:00", "serviceDurationSeconds", 900), 201)).path("id").asLong();
+        send(HttpMethod.PATCH, "/tasks/" + oversizedTask + "/ready", Map.of("version", 1), 200);
+
+        long jobId = data(send(HttpMethod.POST, PATH, body(4, List.of(task, oversizedTask)), 202))
+                .path("jobId").asLong();
+        processor.process(claimService.claimNext().orElseThrow());
+
+        assertEquals("succeeded", jobStatus(jobId));
+        var result = data(send(HttpMethod.GET, PATH + "/" + jobId + "/result", null, 200));
+        assertEquals(1, result.path("routes").size());
+        var stops = result.path("routes").get(0).path("stops");
+        assertEquals(1, stops.size());
+        assertEquals(task, stops.get(0).path("taskId").asLong());
+        assertEquals(1, result.path("unassignedTaskIds").size());
+        assertEquals(oversizedTask, result.path("unassignedTaskIds").get(0).asLong());
+    }
+
+    @Test
+    void onlyAuthorizedWarehouseRolesCanReadPlanningResults() throws Exception {
+        long jobId = data(send(HttpMethod.POST, PATH, body(4), 202)).path("jobId").asLong();
+        processor.process(claimService.claimNext().orElseThrow());
+        String resultPath = PATH + "/" + jobId + "/result";
+        assertEquals("succeeded", jobStatus(jobId));
+
+        long otherWarehouse = warehouse("Other warehouse", "Other address").path("id").asLong();
+        user("own_dispatcher", "13800000002", "dispatcher", warehouse);
+        user("other_dispatcher", "13800000003", "dispatcher", otherWarehouse);
+        var ownDispatcher = login("own_dispatcher", "123456");
+        call(ownDispatcher, HttpMethod.GET, resultPath, null, 200);
+        var jobs = data(call(ownDispatcher, HttpMethod.GET, PATH, null, 200));
+        assertEquals(1, jobs.path("total").asInt());
+        var listedJob = jobs.path("records").get(0);
+        assertEquals(jobId, listedJob.path("jobId").asLong());
+        assertEquals("Warehouse", listedJob.path("warehouseName").asText());
+        assertEquals("Fixture Operator", listedJob.path("requestedByName").asText());
+        call(login("other_dispatcher", "123456"), HttpMethod.GET, resultPath, null, 403);
+        call(login("planning_driver", "123456"), HttpMethod.GET, resultPath, null, 403);
+        error(HttpMethod.GET, PATH + "/" + Long.MAX_VALUE + "/result", null, 404, "PLANNING_JOB_NOT_FOUND");
     }
 
     @Test
@@ -165,10 +216,45 @@ class PlanningJobApiIntegrationTest extends MySqlIntegrationSupport {
         processor.process(second);
         assertEquals("failed", jobStatus(jobId));
         assertEquals(0, jdbc.queryForObject("select count(*) from planning_job_results", Integer.class));
+
+        var english = data(send(HttpMethod.GET, PATH, null, 200)).path("records").get(0);
+        var chinese = data(mvc.perform(authenticated(get(PREFIX + PATH).contextPath(PREFIX))
+                .header("Accept-Language", "zh-CN"))
+                .andExpect(status().isOk()).andReturn()).path("records").get(0);
+        assertEquals(jobId, english.path("jobId").asLong());
+        assertEquals(jobId, chinese.path("jobId").asLong());
+        assertEquals("failed", english.path("status").asText());
+        assertEquals("failed", chinese.path("status").asText());
+        assertEquals("Planning failed. Please submit the job again.", english.path("errorMessage").asText());
+        assertEquals("规划处理失败，请重新提交", chinese.path("errorMessage").asText());
+
+        var details = data(send(HttpMethod.GET, PATH + "/" + jobId + "/result", null, 200));
+        assertEquals("failed", details.path("status").asText());
+        assertEquals("The planning input could not be read.", details.path("errorMessage").asText());
+        assertTrue(details.path("routes").isEmpty());
+        assertTrue(details.path("unassignedTaskIds").isEmpty());
+    }
+
+    @Test
+    void failedJobShowsSelectedTasksEvenBeforeDetailedReasonsWereRecorded() throws Exception {
+        long jobId = data(send(HttpMethod.POST, PATH, body(4), 202)).path("jobId").asLong();
+        var claim = claimService.claimNext().orElseThrow();
+        assertEquals(1, planningJobMapper.markFailed(jobId, claim.executionToken(), "PROCESSING_FAILED", null));
+
+        var details = data(send(HttpMethod.GET, PATH + "/" + jobId + "/result", null, 200));
+        assertEquals("failed", details.path("status").asText());
+        assertEquals("No specific failure reason was recorded for this job.", details.path("errorMessage").asText());
+        assertTrue(details.path("routes").isEmpty());
+        assertEquals(1, details.path("unassignedTaskIds").size());
+        assertEquals(task, details.path("unassignedTaskIds").get(0).asLong());
     }
 
     private Map<String, Object> body(int returnAfterHours) {
-        return Map.of("requestKey", "planning-test", "taskIds", List.of(task),
+        return body(returnAfterHours, List.of(task));
+    }
+
+    private Map<String, Object> body(int returnAfterHours, List<Long> taskIds) {
+        return Map.of("requestKey", "planning-test", "taskIds", taskIds,
                 "plannedDepartureAt", departure.toString(),
                 "vehicles", List.of(Map.of("vehicleId", vehicle, "driverId", driver,
                         "latestReturnAt", departure.plusHours(returnAfterHours).toString())));

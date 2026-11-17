@@ -41,9 +41,12 @@ public class Task {
 
     public boolean canDelete() {
         boolean cancelledBeforeAssignment = "cancelled".equals(status)
-                && ("pending_ready".equals(cancelledFromStatus) || "ready".equals(cancelledFromStatus));
+                && ("pending_ready".equals(cancelledFromStatus)
+                || "ready".equals(cancelledFromStatus));
+
         return ("pending_ready".equals(status) || cancelledBeforeAssignment)
-                && Boolean.FALSE.equals(planningSubmitted) && batchId == null && routeId == null;
+                && Boolean.FALSE.equals(planningSubmitted)
+                && batchId == null && routeId == null;
     }
 
     public Long getId() {
