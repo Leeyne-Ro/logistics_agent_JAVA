@@ -8,7 +8,7 @@ import { listAllWarehouses, type Warehouse } from '@/api/warehouses'
 import ManagementList from '@/components/common/ManagementList.vue'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import AdminLayout from '@/components/layout/AdminLayout.vue'
-import { Alert, AlertDescription } from '@/components/ui/alert'
+import FeedbackNotice from '@/components/common/FeedbackNotice.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { TableCell } from '@/components/ui/table'
@@ -65,12 +65,7 @@ onUnmounted(() => controller.abort())
         />
       </template>
       <template #warning>
-        <Alert v-if="warehouseError" variant="destructive">
-          <AlertDescription>{{ warehouseError }}</AlertDescription>
-          <Button variant="outline" size="sm" class="mt-2 w-fit" @click="loadWarehouses">{{
-            t('重试加载仓库')
-          }}</Button>
-        </Alert>
+        <FeedbackNotice v-if="warehouseError" variant="destructive" :message="warehouseError" />
       </template>
       <template #row="{ item, disabled, saved, failed, refresh }">
         <TableCell class="px-4 py-3 whitespace-nowrap">{{ item.displayCode }}</TableCell>

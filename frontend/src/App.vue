@@ -3,6 +3,7 @@
     <ThemeProvider>
       <SidebarProvider>
         <RouterView />
+        <NoticeStack />
       </SidebarProvider>
     </ThemeProvider>
   </ConfigProvider>
@@ -10,6 +11,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import NoticeStack from '@/components/common/NoticeStack.vue'
 import { ConfigProvider } from 'reka-ui'
 import ThemeProvider from './components/layout/ThemeProvider.vue'
 import SidebarProvider from './components/layout/SidebarProvider.vue'

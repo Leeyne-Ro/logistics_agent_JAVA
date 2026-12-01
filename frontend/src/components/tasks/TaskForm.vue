@@ -10,7 +10,7 @@ import {
   type TaskCreateValues,
   type WarehouseOption,
 } from '@/api/tasks'
-import { Alert, AlertDescription } from '@/components/ui/alert'
+import FeedbackNotice from '@/components/common/FeedbackNotice.vue'
 import { Button } from '@/components/ui/button'
 import { DialogFooter } from '@/components/ui/dialog'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
@@ -153,18 +153,17 @@ onUnmounted(() => controller.abort())
 
 <template>
   <form class="space-y-5" @submit.prevent="submit">
-    <Alert v-if="storesError" variant="destructive">
-      <AlertDescription>{{ storesError }}</AlertDescription>
-      <Button class="mt-2 w-fit" size="sm" variant="outline" @click="loadStores">{{
-        t('重试')
-      }}</Button>
-    </Alert>
-    <Alert v-else-if="!loadingStores && !stores.length && !task" variant="warning">
-      <AlertDescription>{{ t('当前没有启用门店。请启用门店后再新增任务。') }}</AlertDescription>
-    </Alert>
-    <Alert v-if="showWarehousePicker && !warehouses?.length" variant="warning">
-      <AlertDescription>{{ t('当前没有启用仓库。请启用仓库后再新增任务。') }}</AlertDescription>
-    </Alert>
+    <FeedbackNotice v-if="storesError" variant="destructive" :message="storesError" />
+    <FeedbackNotice
+      v-else-if="!loadingStores && !stores.length && !task"
+      variant="warning"
+      :message="t('当前没有启用门店。请启用门店后再新增任务。')"
+    />
+    <FeedbackNotice
+      v-if="showWarehousePicker && !warehouses?.length"
+      variant="warning"
+      :message="t('当前没有启用仓库。请启用仓库后再新增任务。')"
+    />
 
     <div class="grid gap-4 sm:grid-cols-2">
       <Field v-if="showWarehousePicker">

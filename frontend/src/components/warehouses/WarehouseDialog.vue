@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { t } from '@/i18n'
+import FeedbackNotice from '@/components/common/FeedbackNotice.vue'
 import { computed, reactive, ref } from 'vue'
 import { ApiError, errorMessage } from '@/api/client'
 import {
@@ -296,7 +297,7 @@ function refresh() {
       </form>
 
       <div v-if="versionConflict" class="space-y-2">
-        <p>{{ t('仓库资料已更新，请刷新列表后再操作。') }}</p>
+        <FeedbackNotice :message="t('仓库资料已更新，请刷新列表后再操作。')" />
         <Button variant="outline" @click="refresh">{{ t('刷新仓库列表') }}</Button>
       </div>
     </DialogContent>

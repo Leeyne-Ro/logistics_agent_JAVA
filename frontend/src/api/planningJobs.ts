@@ -33,27 +33,34 @@ export interface PlanningJob extends PlanningSubmitResponse {
   errorMessage: string | null
 }
 
-interface PlanningStop {
+export interface PlanningStop {
   taskId: number
   taskDisplayCode?: string | null
   arrivalAt: string
   serviceStartAt: string
   departureAt: string
+  sequenceNo?: number
+  taskSnapshot?: DeliveryTask
+}
+
+export interface PlanningRoute {
+  vehicleId: number
+  vehiclePlateNumber?: string | null
+  driverId: number
+  driverName?: string | null
+  stops: PlanningStop[]
+  returnAt: string
+  distanceMeters: number
+  totalWeightKg?: number
+  totalVolumeM3?: number
 }
 
 export interface PlanningResult {
+  adoptedBatchId?: number | null
   source?: string
   status?: 'failed'
   errorMessage?: string
-  routes: {
-    vehicleId: number
-    vehiclePlateNumber?: string | null
-    driverId: number
-    driverName?: string | null
-    stops: PlanningStop[]
-    returnAt: string
-    distanceMeters: number
-  }[]
+  routes: PlanningRoute[]
   unassignedTaskIds: number[]
   unassignedTasks: DeliveryTask[]
   unassignedReasons?: Record<string, string>
@@ -67,8 +74,7 @@ export interface PlanningMapRoute {
   segments: MapCoordinate[][]
 }
 
-interface PlanningJobMapData {
-  jobId: number
+export interface RouteMapData {
   source: string
   routes: PlanningMapRoute[]
 }
@@ -89,5 +95,14 @@ export function getPlanningJobResult(jobId: number, signal: AbortSignal) {
 }
 
 export function getPlanningJobMapData(jobId: number, signal: AbortSignal) {
-  return sessionRequest<PlanningJobMapData>(`/planning-jobs/${jobId}/map-data`, { signal })
+  return sessionRequest<RouteMapData>(`/planning-jobs/${jobId}/map-data`, { signal })
+}
+
+export function adoptPlanningJob(jobId: number, signal: AbortSignal) {
+  return sessionRequest<{
+    batchId: number
+    batchNo: string
+    status: string
+    adoptedAt: string
+  }>(`/planning-jobs/${jobId}/adopt`, { method: 'POST', signal })
 }

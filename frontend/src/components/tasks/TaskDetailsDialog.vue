@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { t } from '@/i18n'
+import FeedbackNotice from '@/components/common/FeedbackNotice.vue'
 import { computed, ref } from 'vue'
 import { ApiError, errorMessage } from '@/api/client'
 import { cancelTask, deleteTask, markTaskReady, taskStatuses, updateTask } from '@/api/tasks'
@@ -238,7 +239,7 @@ function refreshTask() {
       </form>
 
       <div v-if="versionConflict" class="space-y-2">
-        <p>{{ t('任务已更新，请刷新列表后再操作。') }}</p>
+        <FeedbackNotice :message="t('任务已更新，请刷新列表后再操作。')" />
         <Button variant="outline" @click="refreshTask">{{ t('刷新任务列表') }}</Button>
       </div>
     </DialogContent>

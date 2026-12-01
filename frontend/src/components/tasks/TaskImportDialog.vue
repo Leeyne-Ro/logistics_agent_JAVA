@@ -10,7 +10,7 @@ import {
   type TaskImportPreview,
 } from '@/api/taskImport'
 import type { WarehouseOption } from '@/api/tasks'
-import { Alert, AlertDescription } from '@/components/ui/alert'
+import FeedbackNotice from '@/components/common/FeedbackNotice.vue'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -214,26 +214,24 @@ onUnmounted(() => controller.abort())
           </Field>
         </div>
 
-        <Alert v-if="error" variant="destructive">
-          <AlertDescription>{{ error }}</AlertDescription>
-        </Alert>
-        <Alert v-if="preview?.canImport" variant="success">
-          <AlertDescription>
-            {{ t`预检通过，${preview.validRows} 条任务可导入。请确认后提交。` }}
-          </AlertDescription>
-        </Alert>
-        <Alert v-else-if="preview" variant="warning">
-          <AlertDescription>
-            {{
-              t`共 ${preview.totalRows} 条记录，${preview.validRows} 条通过预检。请修正下列问题后重新上传。`
-            }}
-          </AlertDescription>
-        </Alert>
-        <Alert v-if="rejected" variant="destructive">
-          <AlertDescription>
-            {{ t('确认时发现校验问题，本次未导入任何任务。请修正后重新预检。') }}
-          </AlertDescription>
-        </Alert>
+        <FeedbackNotice v-if="error" variant="destructive" :message="error" />
+        <FeedbackNotice
+          v-if="preview?.canImport"
+          variant="success"
+          :message="t`预检通过，${preview.validRows} 条任务可导入。请确认后提交。`"
+        />
+        <FeedbackNotice
+          v-else-if="preview"
+          variant="warning"
+          :message="
+            t`共 ${preview.totalRows} 条记录，${preview.validRows} 条通过预检。请修正下列问题后重新上传。`
+          "
+        />
+        <FeedbackNotice
+          v-if="rejected"
+          variant="destructive"
+          :message="t('确认时发现校验问题，本次未导入任何任务。请修正后重新预检。')"
+        />
 
         <section v-if="rowErrors.length" class="min-w-0 space-y-2" :aria-label="t('校验问题')">
           <div

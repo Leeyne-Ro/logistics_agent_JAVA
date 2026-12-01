@@ -2,6 +2,7 @@ package com.leeyne.logistics.controller;
 
 import com.leeyne.logistics.dto.common.PageResponse;
 import com.leeyne.logistics.dto.request.PlanningSubmitRequest;
+import com.leeyne.logistics.dto.response.PlanningAdoptResponse;
 import com.leeyne.logistics.dto.response.PlanningJobListItem;
 import com.leeyne.logistics.dto.response.PlanningSubmitResponse;
 import com.leeyne.logistics.service.PlanningJobService;
@@ -42,6 +43,11 @@ public class PlanningJobController {
     @GetMapping("/planning-jobs/{jobId}/map-data")
     public JsonNode getJobMapData(@PathVariable("jobId") long jobId) {
         return planningJobService.getJobMapData(jobId);
+    }
+
+    @PostMapping("/planning-jobs/{jobId}/adopt")
+    public PlanningAdoptResponse adopt(@PathVariable("jobId") long jobId) {
+        return planningJobService.adopt(jobId);
     }
 
 

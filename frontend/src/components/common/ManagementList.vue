@@ -4,9 +4,10 @@ import { onMounted, onUnmounted, reactive, ref, shallowRef } from 'vue'
 import { errorMessage } from '@/api/client'
 import { roleLabels, type Role } from '@/api/session'
 import type { Warehouse } from '@/api/warehouses'
+import EmptyTableRow from '@/components/common/EmptyTableRow.vue'
 import ComponentCard from './ComponentCard.vue'
 import OperationNotice, { type OperationNoticeMessage } from './OperationNotice.vue'
-import { Alert, AlertDescription } from '@/components/ui/alert'
+import FeedbackNotice from '@/components/common/FeedbackNotice.vue'
 import { Button } from '@/components/ui/button'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
@@ -90,6 +91,9 @@ async function load(page = currentPage.value, requested = appliedFilters.value) 
     total.value = result.total
   } catch (error) {
     if (!controller.signal.aborted) {
+      records.value = []
+      total.value = 0
+      totalPages.value = 0
       loadError.value = errorMessage(error, t`无法加载${props.label}列表，请稍后重试。`)
     }
   } finally {
@@ -188,21 +192,9 @@ onUnmounted(() => controller.abort())
     <p v-if="loading" role="status" class="text-sm text-gray-500 dark:text-gray-400">
       {{ t`正在加载${label}…` }}
     </p>
-    <Alert v-if="loadError" variant="destructive">
-      <AlertDescription>{{ loadError }}</AlertDescription>
-      <Button class="mt-2 w-fit" variant="outline" size="sm" @click="refresh">{{
-        t('重新加载列表')
-      }}</Button>
-    </Alert>
-    <p
-      v-else-if="!loading && !records.length"
-      class="py-6 text-center text-sm text-gray-500 dark:text-gray-400"
-    >
-      {{ t`暂无符合条件的${label}。` }}
-    </p>
+    <FeedbackNotice v-if="loadError" variant="destructive" :message="loadError" />
 
     <div
-      v-if="records.length && !loadError"
       class="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800"
       :aria-busy="loading"
     >
@@ -223,6 +215,7 @@ onUnmounted(() => controller.abort())
           </TableRow>
         </TableHeader>
         <TableBody class="divide-y divide-gray-100 dark:divide-gray-800">
+          <EmptyTableRow v-if="!records.length" :colspan="columns.length" :loading="loading" />
           <TableRow v-for="item in records" :key="item.id">
             <slot
               name="row"

@@ -4,7 +4,7 @@ import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { errorMessage } from '@/api/client'
 import { sessionReauthNotice, sessionRestoreError, signIn } from '@/api/session'
-import { Alert, AlertDescription } from '@/components/ui/alert'
+import FeedbackNotice from '@/components/common/FeedbackNotice.vue'
 import { Button } from '@/components/ui/button'
 import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
@@ -42,12 +42,16 @@ const onSubmit = handleSubmit(async ({ username, password }) => {
 
 <template>
   <form class="space-y-5" novalidate @submit="onSubmit">
-    <Alert v-if="sessionReauthNotice" variant="success">
-      <AlertDescription>{{ t(sessionReauthNotice) }}</AlertDescription>
-    </Alert>
-    <Alert v-if="submitError || sessionRestoreError" variant="destructive">
-      <AlertDescription>{{ submitError || sessionRestoreError }}</AlertDescription>
-    </Alert>
+    <FeedbackNotice
+      v-if="sessionReauthNotice"
+      variant="success"
+      :message="t(sessionReauthNotice)"
+    />
+    <FeedbackNotice
+      v-if="submitError || sessionRestoreError"
+      variant="destructive"
+      :message="submitError || sessionRestoreError"
+    />
 
     <Field :data-invalid="Boolean(errorOf('username'))">
       <FieldLabel for="username" class="mb-1.5 block">{{ t('用户名') }}</FieldLabel>

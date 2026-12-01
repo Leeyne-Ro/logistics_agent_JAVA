@@ -16,10 +16,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class InfrastructureIntegrationTest extends MySqlIntegrationSupport {
     @Test
     void migrationsCreateAllBusinessTablesOnAnEmptyDatabase() {
-        assertEquals(List.of("V001__create_warehouses.sql", "V002__create_users.sql", "V003__create_vehicles.sql", "V004__create_stores.sql", "V005__create_delivery_tasks.sql", "V006__add_user_auth_version.sql", "V007__create_operation_logs.sql", "V008__create_planning_jobs.sql", "V009__create_planning_job_results.sql"),
+        assertEquals(List.of("V001__create_warehouses.sql", "V002__create_users.sql", "V003__create_vehicles.sql", "V004__create_stores.sql", "V005__create_delivery_tasks.sql", "V006__add_user_auth_version.sql", "V007__create_operation_logs.sql", "V008__create_planning_jobs.sql", "V009__create_planning_job_results.sql", "V010__create_dispatch_batches.sql", "V011__create_routes.sql", "V012__create_route_stops.sql"),
                 jdbc.queryForList("SELECT script FROM flyway_schema_history WHERE type = 'SQL' AND success = 1 ORDER BY installed_rank", String.class));
-        assertEquals(8L, jdbc.queryForObject(
-                "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name IN ('warehouses','users','vehicles','stores','delivery_tasks','operation_logs','planning_jobs','planning_job_results')", Long.class));
+        assertEquals(11L, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name IN ('warehouses','users','vehicles','stores','delivery_tasks','operation_logs','planning_jobs','planning_job_results','dispatch_batches','routes','route_stops')", Long.class));
         assertEquals(0L, jdbc.queryForObject(
                 "SELECT COUNT(*) FROM information_schema.referential_constraints WHERE constraint_schema = DATABASE()", Long.class));
         assertEquals(0L, jdbc.queryForObject(

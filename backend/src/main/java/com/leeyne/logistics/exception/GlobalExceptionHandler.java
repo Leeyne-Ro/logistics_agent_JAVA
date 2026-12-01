@@ -80,7 +80,11 @@ public class GlobalExceptionHandler {
                  PLANNING_VEHICLE_UNAVAILABLE,
                  PLANNING_DRIVER_UNAVAILABLE,
                  PLANNING_REQUEST_KEY_CONFLICT,
-                 PLANNING_RESULT_NOT_READY
+                 PLANNING_RESULT_NOT_READY,
+                 PLANNING_NO_ROUTES_TO_ADOPT,
+                 PLANNING_RESOURCE_TIME_CONFLICT,
+                 PLANNING_RESULT_INVALID,
+                 PLANNING_BATCH_NUMBER_CONFLICT
                     -> HttpStatus.CONFLICT;    // 409
 
             case AUTHENTICATION_REQUIRED, LOGIN_FAILED -> HttpStatus.UNAUTHORIZED;      // 401

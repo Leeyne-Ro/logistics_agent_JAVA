@@ -134,9 +134,24 @@ public interface PlanningJobMapper {
     @Select("select id, warehouse_id, status, input_snapshot, stop_reason from planning_jobs where id = #{jobId}")
     PlanningJob findJobById(@Param("jobId") long jobId);
 
+    @Select("""
+        select id, warehouse_id, status, input_snapshot, stop_reason
+        from planning_jobs
+        where id = #{jobId}
+        for update
+        """)
+    PlanningJob findJobByIdForUpdate(@Param("jobId") long jobId);
+
     @Select("select result_snapshot from planning_job_results where job_id = #{jobId}")
     String findResultSnapshot(@Param("jobId") long jobId);
 
     @Select("select matrix_snapshot from planning_jobs where id = #{jobId}")
     String findMatrixSnapshot(@Param("jobId") long jobId);
+
+    @Update("""
+        update planning_job_results
+        set adopted_batch_id = #{batchId}
+        where job_id = #{jobId} and adopted_batch_id is null
+        """)
+    int markAdopted(@Param("jobId") long jobId, @Param("batchId") long batchId);
 }

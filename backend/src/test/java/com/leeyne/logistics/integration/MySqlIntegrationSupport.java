@@ -117,6 +117,9 @@ abstract class MySqlIntegrationSupport {
     void clearFixtures() throws Exception {
         // Fails before any delete unless connected to the disposable test database.
         assertEquals("logistics_test", jdbc.queryForObject("SELECT DATABASE()", String.class));
+        jdbc.update("DELETE FROM route_stops");
+        jdbc.update("DELETE FROM routes");
+        jdbc.update("DELETE FROM dispatch_batches");
         jdbc.update("DELETE FROM planning_job_results");
         jdbc.update("DELETE FROM planning_jobs");
         jdbc.update("DELETE FROM operation_logs");

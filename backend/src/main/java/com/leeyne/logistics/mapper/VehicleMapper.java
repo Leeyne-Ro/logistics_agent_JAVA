@@ -107,4 +107,17 @@ public interface VehicleMapper {
     @Select("select count(*) from vehicles where plate_number = #{plateNumber} and (#{excludeId} is null or id != #{excludeId})")
     long countByPlateNumber(@Param("plateNumber") String plateNumber, @Param("excludeId") Long excludeId);    // 车牌重复检查
 
+    @Select("""
+        <script>
+        select * from vehicles
+        where id in
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        order by id
+        for update
+        </script>
+        """)
+    List<Vehicle> findByIdsForUpdate(@Param("ids") List<Long> ids);
+
 }

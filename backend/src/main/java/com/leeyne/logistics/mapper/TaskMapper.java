@@ -212,5 +212,28 @@ public interface TaskMapper {
         </script>
         """)
     List<String> findExistingExternalTaskNos(@Param("warehouseId") long warehouseId, @Param("numbers") List<String> numbers);
-    
+
+    @Update("""
+        update delivery_tasks
+        set batch_id = #{batchId},
+            route_id = #{routeId},
+            status = 'assigned',
+            updated_by = #{actorId},
+            version = version + 1,
+            updated_at = UTC_TIMESTAMP(6)
+        where id = #{taskId}
+          and warehouse_id = #{warehouseId}
+          and version = #{version}
+          and status = 'ready'
+          and batch_id is null
+          and route_id is null
+        """)
+    int assignToRoute(
+            @Param("taskId") long taskId,
+            @Param("warehouseId") long warehouseId,
+            @Param("version") int version,
+            @Param("batchId") long batchId,
+            @Param("routeId") long routeId,
+            @Param("actorId") long actorId
+    );
 }

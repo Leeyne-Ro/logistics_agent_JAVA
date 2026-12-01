@@ -95,6 +95,16 @@ const router = createRouter({
       },
     },
     {
+      path: '/batches/:batchId(\\d+)',
+      name: 'BatchDetail',
+      component: () => import('@/views/Planning/BatchDetailPage.vue'),
+      meta: {
+        title: '配送批次详情',
+        requiresAuth: true,
+        roles: ['system_admin', 'warehouse_admin', 'dispatcher'],
+      },
+    },
+    {
       path: '/batches/planning/:jobId(\\d+)',
       name: 'PlanningResult',
       component: () => import('@/views/Planning/PlanningResultPage.vue'),

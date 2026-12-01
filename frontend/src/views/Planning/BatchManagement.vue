@@ -1,23 +1,42 @@
 <script setup lang="ts">
-import {onUnmounted, ref, watch} from 'vue'
-import {useRoute} from 'vue-router'
-import {errorMessage} from '@/api/client'
-import {listPlanningJobs, type PlanningJob, type PlanningStatus} from '@/api/planningJobs'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { errorMessage } from '@/api/client'
+import { listPlanningJobs, type PlanningJob, type PlanningStatus } from '@/api/planningJobs'
+import {
+  listDispatchBatches,
+  batchStatuses,
+  type BatchStatus,
+  type DispatchBatch,
+} from '@/api/dispatchBatches'
+import { currentUser } from '@/api/session'
+import { listAllWarehouses, type Warehouse } from '@/api/warehouses'
+import { Field, FieldLabel } from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import EmptyTableRow from '@/components/common/EmptyTableRow.vue'
 import ComponentCard from '@/components/common/ComponentCard.vue'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import AdminLayout from '@/components/layout/AdminLayout.vue'
-import {Alert, AlertDescription} from '@/components/ui/alert'
-import {Badge} from '@/components/ui/badge'
-import {Button} from '@/components/ui/button'
+import FeedbackNotice from '@/components/common/FeedbackNotice.vue'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import {
   Dialog,
   DialogClose,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
-import {Pagination, PaginationContent, PaginationItem} from '@/components/ui/pagination'
+import { Pagination, PaginationContent, PaginationItem } from '@/components/ui/pagination'
 import {
   listTableClasses,
   Table,
@@ -26,18 +45,100 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import {locale, t} from '@/i18n'
-import {XIcon} from '@/icons/layout'
-import {formatTaskDateTime} from '@/utils/taskTime'
+import { locale, t } from '@/i18n'
+import { XIcon } from '@/icons/layout'
+import { formatTaskDateTime } from '@/utils/taskTime'
 
 const labels = {
-  queued: {label: '排队中', color: 'gray'},
-  running: {label: '规划中', color: 'info'},
-  succeeded: {label: '计算成功', color: 'success'},
-  failed: {label: '计算失败', color: 'error'},
+  queued: { label: '排队中', color: 'gray' },
+  running: { label: '规划中', color: 'info' },
+  succeeded: { label: '计算成功', color: 'success' },
+  failed: { label: '计算失败', color: 'error' },
 } as const satisfies Record<PlanningStatus, unknown>
 
-const batchColumns = ['批次编号', '发出仓库', '配送日期', '计划出发时间', '状态', '操作']
+const batchColumns = ['批次编号', '发出仓库', '配送日期', '路线数', '任务数', '状态', '操作']
+const batches = ref<DispatchBatch[]>([])
+const batchPage = ref(1)
+const batchTotalPages = ref(0)
+const batchTotal = ref(0)
+const batchLoading = ref(false)
+const batchError = ref('')
+const systemAdmin = computed(() => currentUser.value?.role === 'system_admin')
+const warehouses = ref<Warehouse[]>([])
+const warehouseError = ref('')
+const warehouseLoading = ref(false)
+const warehouseController = new AbortController()
+const defaults = { warehouse: 'all', businessDate: '', status: 'all' as BatchStatus | 'all' }
+const filters = reactive({ ...defaults })
+const appliedFilters = ref({ ...defaults })
+let batchRequest: AbortController | undefined
+
+async function loadBatches(targetPage = batchPage.value, requested = appliedFilters.value) {
+  batchRequest?.abort()
+  const controller = new AbortController()
+  batchRequest = controller
+  batchLoading.value = true
+  batchError.value = ''
+  appliedFilters.value = { ...requested }
+  const query = {
+    page: targetPage,
+    warehouseId: requested.warehouse === 'all' ? undefined : Number(requested.warehouse),
+    businessDate: requested.businessDate || undefined,
+    status: requested.status === 'all' ? undefined : requested.status,
+  }
+  try {
+    let result = await listDispatchBatches(query, controller.signal)
+    const lastPage = Math.max(1, result.totalPages)
+    if (result.page > lastPage)
+      result = await listDispatchBatches({ ...query, page: lastPage }, controller.signal)
+    if (controller.signal.aborted) return
+    batches.value = result.records
+    batchPage.value = result.page
+    batchTotalPages.value = result.totalPages
+    batchTotal.value = result.total
+  } catch (error) {
+    if (!controller.signal.aborted) {
+      batches.value = []
+      batchTotal.value = 0
+      batchTotalPages.value = 0
+      batchError.value = errorMessage(error, t('无法加载配送批次。'))
+    }
+  } finally {
+    if (batchRequest === controller) batchLoading.value = false
+  }
+}
+function search() {
+  void loadBatches(1, { ...filters })
+}
+function reset() {
+  Object.assign(filters, defaults)
+  search()
+}
+async function loadWarehouses() {
+  if (!systemAdmin.value || warehouseLoading.value) return
+  warehouseLoading.value = true
+  warehouseError.value = ''
+  try {
+    warehouses.value = await listAllWarehouses(warehouseController.signal)
+  } catch (error) {
+    if (!warehouseController.signal.aborted)
+      warehouseError.value = errorMessage(error, t('无法加载仓库选项。'))
+  } finally {
+    warehouseLoading.value = false
+  }
+}
+onMounted(() => {
+  void loadBatches()
+  void loadWarehouses()
+})
+onUnmounted(() => {
+  batchRequest?.abort()
+  warehouseController.abort()
+})
+watch(locale, () => {
+  void loadBatches()
+  void loadWarehouses()
+})
 
 const route = useRoute()
 const open = ref(route.query.records === '1')
@@ -72,12 +173,17 @@ async function load(targetPage = page.value, background = false) {
 
     if (
       open.value &&
-      records.value.some(({status}) => status === 'queued' || status === 'running')
+      records.value.some(({ status }) => status === 'queued' || status === 'running')
     ) {
       timer = setTimeout(() => void load(targetPage, true), 3000)
     }
   } catch (error) {
-    if (!current.signal.aborted) loadError.value = errorMessage(error, t('无法加载规划记录。'))
+    if (!current.signal.aborted) {
+      records.value = []
+      total.value = 0
+      totalPages.value = 0
+      loadError.value = errorMessage(error, t('无法加载规划记录。'))
+    }
   } finally {
     if (request === current) loading.value = false
   }
@@ -89,7 +195,7 @@ watch(
     if (visible) void load(1)
     else stopRefresh()
   },
-  {immediate: true},
+  { immediate: true },
 )
 watch(locale, () => {
   if (open.value) void load(page.value)
@@ -99,18 +205,71 @@ onUnmounted(stopRefresh)
 
 <template>
   <AdminLayout>
-    <PageBreadcrumb :page-title="t('批次管理')"/>
     <Dialog v-model:open="open">
+      <PageBreadcrumb :page-title="t('批次管理')" />
       <ComponentCard :title="t('配送批次')">
         <template #header-actions>
           <DialogTrigger as-child
-          >
-            <Button>{{ t('规划记录') }}</Button>
-          </DialogTrigger
+            ><Button>{{ t('规划记录') }}</Button></DialogTrigger
           >
         </template>
+        <form class="flex flex-wrap items-end gap-3" @submit.prevent="search">
+          <Field v-if="systemAdmin" class="w-full sm:w-48">
+            <FieldLabel for="batch-warehouse">{{ t('发出仓库') }}</FieldLabel>
+            <Select v-model="filters.warehouse" :disabled="batchLoading || warehouseLoading">
+              <SelectTrigger id="batch-warehouse"
+                ><SelectValue>{{
+                  filters.warehouse === 'all'
+                    ? t('全部仓库')
+                    : warehouses.find((item) => String(item.id) === filters.warehouse)?.name || '—'
+                }}</SelectValue></SelectTrigger
+              >
+              <SelectContent>
+                <SelectItem value="all">{{ t('全部仓库') }}</SelectItem>
+                <SelectItem
+                  v-for="warehouse in warehouses"
+                  :key="warehouse.id"
+                  :value="String(warehouse.id)"
+                  >{{ warehouse.name }} · {{ warehouse.displayCode }}</SelectItem
+                >
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field class="w-full sm:w-48">
+            <FieldLabel for="batch-date">{{ t('配送日期') }}</FieldLabel>
+            <Input
+              id="batch-date"
+              v-model="filters.businessDate"
+              type="date"
+              :disabled="batchLoading"
+            />
+          </Field>
+          <Field class="w-full sm:w-40">
+            <FieldLabel for="batch-status">{{ t('状态') }}</FieldLabel>
+            <Select v-model="filters.status" :disabled="batchLoading">
+              <SelectTrigger id="batch-status"
+                ><SelectValue>{{
+                  filters.status === 'all' ? t('全部状态') : t(batchStatuses[filters.status].label)
+                }}</SelectValue></SelectTrigger
+              >
+              <SelectContent>
+                <SelectItem value="all">{{ t('全部状态') }}</SelectItem>
+                <SelectItem v-for="(status, key) in batchStatuses" :key="key" :value="key">{{
+                  t(status.label)
+                }}</SelectItem>
+              </SelectContent>
+            </Select>
+          </Field>
+          <Button type="submit" :disabled="batchLoading">{{ t('查询') }}</Button>
+          <Button variant="outline" :disabled="batchLoading" @click="reset">{{ t('重置') }}</Button>
+        </form>
+        <FeedbackNotice v-if="warehouseError" variant="destructive" :message="warehouseError" />
+        <p v-if="batchLoading" role="status" class="text-sm text-gray-500 dark:text-gray-400">
+          {{ t('正在加载…') }}
+        </p>
+        <FeedbackNotice v-if="batchError" variant="destructive" :message="batchError" />
 
-        <div :class="listTableClasses.container">
+        <div :class="listTableClasses.container" :aria-busy="batchLoading">
           <Table :class="listTableClasses.table">
             <TableHeader :class="listTableClasses.header">
               <TableRow class="whitespace-nowrap">
@@ -126,108 +285,144 @@ onUnmounted(stopRefresh)
               </TableRow>
             </TableHeader>
             <TableBody :class="listTableClasses.body">
-              <TableRow>
-                <TableCell
-                  :colspan="batchColumns.length"
-                  class="px-4 py-6 text-center text-gray-500 dark:text-gray-400"
+              <EmptyTableRow
+                v-if="!batches.length"
+                :colspan="batchColumns.length"
+                :loading="batchLoading"
+              />
+              <TableRow v-for="batch in batches" :key="batch.id" class="whitespace-nowrap">
+                <TableCell :class="listTableClasses.cell" class="font-medium">{{
+                  batch.batchNo
+                }}</TableCell>
+                <TableCell :class="listTableClasses.cell">{{
+                  batch.warehouseName || '—'
+                }}</TableCell>
+                <TableCell :class="listTableClasses.cell">{{ batch.businessDate }}</TableCell>
+                <TableCell :class="listTableClasses.cell">{{ batch.routeCount }}</TableCell>
+                <TableCell :class="listTableClasses.cell">{{ batch.taskCount }}</TableCell>
+                <TableCell :class="listTableClasses.cell"
+                  ><Badge :color="batchStatuses[batch.status].color" size="sm">{{
+                    t(batchStatuses[batch.status].label)
+                  }}</Badge></TableCell
                 >
-                  {{ t('暂无已采用的配送批次。') }}
-                </TableCell>
+                <TableCell :class="listTableClasses.cell"
+                  ><Button as-child variant="outline" size="sm"
+                    ><RouterLink :to="{ name: 'BatchDetail', params: { batchId: batch.id } }">{{
+                      t('查看详情')
+                    }}</RouterLink></Button
+                  ></TableCell
+                >
               </TableRow>
             </TableBody>
           </Table>
+        </div>
+        <div
+          v-if="!batchError && !batchLoading"
+          class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2"
+        >
+          <p class="text-sm text-gray-500 dark:text-gray-400">
+            {{ t('共') }} {{ batchTotal }} {{ t('条记录') }}
+          </p>
+          <Pagination
+            v-if="batchTotalPages > 1"
+            class="m-0 ms-auto w-auto"
+            :aria-label="t('配送批次分页')"
+          >
+            <PaginationContent class="gap-3">
+              <PaginationItem
+                ><Button
+                  variant="outline"
+                  size="sm"
+                  :disabled="batchLoading || batchPage <= 1"
+                  @click="loadBatches(batchPage - 1)"
+                  >{{ t('上一页') }}</Button
+                ></PaginationItem
+              >
+              <PaginationItem class="text-sm text-gray-500 dark:text-gray-400"
+                >{{ t('第') }} {{ batchPage }} / {{ batchTotalPages }} {{ t('页') }}</PaginationItem
+              >
+              <PaginationItem
+                ><Button
+                  variant="outline"
+                  size="sm"
+                  :disabled="batchLoading || batchPage >= batchTotalPages"
+                  @click="loadBatches(batchPage + 1)"
+                  >{{ t('下一页') }}</Button
+                ></PaginationItem
+              >
+            </PaginationContent>
+          </Pagination>
         </div>
       </ComponentCard>
       <DialogContent placement="right" :show-close-button="false">
         <DialogHeader class="flex-row items-center justify-between">
           <DialogTitle>{{ t('规划记录') }}</DialogTitle>
+          <DialogDescription class="sr-only">{{ t('规划记录') }}</DialogDescription>
           <div class="flex items-center gap-2">
-            <Button variant="outline" size="sm" :disabled="loading" @click="load()">{{
-                t('刷新')
-              }}
+            <Button variant="outline" size="sm" :disabled="loading" @click="load()"
+              >{{ t('刷新') }}
             </Button>
             <DialogClose as-child>
               <Button variant="ghost" size="icon-sm" :aria-label="t('关闭')">
-                <XIcon aria-hidden="true"/>
+                <XIcon aria-hidden="true" />
               </Button>
             </DialogClose>
           </div>
         </DialogHeader>
 
-        <Alert v-if="loadError" variant="destructive">
-          <AlertDescription>{{ loadError }}</AlertDescription>
-        </Alert>
+        <FeedbackNotice v-if="loadError" variant="destructive" :message="loadError" />
         <p v-if="loading" role="status" class="text-sm text-gray-500 dark:text-gray-400">
           {{ t('正在加载…') }}
         </p>
-        <p
-          v-else-if="!records.length && !loadError"
-          class="py-6 text-center text-sm text-gray-500 dark:text-gray-400"
-        >
-          {{ t('暂无规划记录。') }}
-        </p>
 
-        <div v-if="records.length" :class="listTableClasses.container" :aria-busy="loading">
+        <div :class="listTableClasses.container" :aria-busy="loading">
           <Table :class="listTableClasses.table">
-            <TableHeader :class="listTableClasses.header"
-            >
+            <TableHeader :class="listTableClasses.header">
               <TableRow class="whitespace-nowrap">
-                <TableCell is-header scope="col" :class="listTableClasses.headerCell">{{
-                    t('作业')
-                  }}
+                <TableCell is-header scope="col" :class="listTableClasses.headerCell"
+                  >{{ t('作业') }}
                 </TableCell>
-                <TableCell is-header scope="col" :class="listTableClasses.headerCell">{{
-                    t('发出仓库')
-                  }}
+                <TableCell is-header scope="col" :class="listTableClasses.headerCell"
+                  >{{ t('发出仓库') }}
                 </TableCell>
-                <TableCell is-header scope="col" :class="listTableClasses.headerCell">{{
-                    t('配送日期')
-                  }}
+                <TableCell is-header scope="col" :class="listTableClasses.headerCell"
+                  >{{ t('配送日期') }}
                 </TableCell>
-                <TableCell is-header scope="col" :class="listTableClasses.headerCell">{{
-                    t('提交人')
-                  }}
+                <TableCell is-header scope="col" :class="listTableClasses.headerCell"
+                  >{{ t('提交人') }}
                 </TableCell>
-                <TableCell is-header scope="col" :class="listTableClasses.headerCell">{{
-                    t('提交时间')
-                  }}
+                <TableCell is-header scope="col" :class="listTableClasses.headerCell"
+                  >{{ t('提交时间') }}
                 </TableCell>
-                <TableCell is-header scope="col" :class="listTableClasses.headerCell">{{
-                    t('任务数')
-                  }}
+                <TableCell is-header scope="col" :class="listTableClasses.headerCell"
+                  >{{ t('任务数') }}
                 </TableCell>
-                <TableCell is-header scope="col" :class="listTableClasses.headerCell">{{
-                    t('状态')
-                  }}
+                <TableCell is-header scope="col" :class="listTableClasses.headerCell"
+                  >{{ t('状态') }}
                 </TableCell>
-                <TableCell is-header scope="col" :class="listTableClasses.headerCell">{{
-                    t('操作')
-                  }}
+                <TableCell is-header scope="col" :class="listTableClasses.headerCell"
+                  >{{ t('操作') }}
                 </TableCell>
               </TableRow>
-            </TableHeader
-            >
+            </TableHeader>
             <TableBody :class="listTableClasses.body">
+              <EmptyTableRow v-if="!records.length" :colspan="8" :loading="loading" />
               <TableRow v-for="job in records" :key="job.jobId">
                 <TableCell :class="listTableClasses.cell" class="font-medium whitespace-nowrap"
-                >#{{ job.jobId }}
-                </TableCell
-                >
+                  >#{{ job.jobId }}
+                </TableCell>
                 <TableCell :class="listTableClasses.cell">{{ job.warehouseName || '—' }}</TableCell>
                 <TableCell :class="listTableClasses.cell">{{ job.businessDate }}</TableCell>
-                <TableCell :class="listTableClasses.cell">{{
-                    job.requestedByName || '—'
-                  }}
+                <TableCell :class="listTableClasses.cell"
+                  >{{ job.requestedByName || '—' }}
                 </TableCell>
-                <TableCell :class="listTableClasses.cell" class="whitespace-nowrap">{{
-                    formatTaskDateTime(job.createdAt)
-                  }}
+                <TableCell :class="listTableClasses.cell" class="whitespace-nowrap"
+                  >{{ formatTaskDateTime(job.createdAt) }}
                 </TableCell>
                 <TableCell :class="listTableClasses.cell">{{ job.taskCount }}</TableCell>
                 <TableCell :class="listTableClasses.cell">
-                  <Badge :color="labels[job.status].color" size="sm">{{
-                      t(labels[job.status].label)
-                    }}
+                  <Badge :color="labels[job.status].color" size="sm"
+                    >{{ t(labels[job.status].label) }}
                   </Badge>
                 </TableCell>
                 <TableCell :class="listTableClasses.cell">
@@ -237,9 +432,8 @@ onUnmounted(stopRefresh)
                     variant="outline"
                     size="sm"
                   >
-                    <RouterLink :to="{ name: 'PlanningResult', params: { jobId: job.jobId } }">{{
-                        t('查看结果')
-                      }}
+                    <RouterLink :to="{ name: 'PlanningResult', params: { jobId: job.jobId } }"
+                      >{{ t('查看结果') }}
                     </RouterLink>
                   </Button>
                 </TableCell>
@@ -249,7 +443,7 @@ onUnmounted(stopRefresh)
         </div>
 
         <div
-          v-if="records.length"
+          v-if="records.length && !loadError"
           class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2"
         >
           <p class="text-sm text-gray-500 dark:text-gray-400">

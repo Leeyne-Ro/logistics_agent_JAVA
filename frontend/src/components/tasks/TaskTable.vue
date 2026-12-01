@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EmptyTableRow from '@/components/common/EmptyTableRow.vue'
 import { taskStatuses, type DeliveryTask } from '@/api/tasks'
 import { Badge } from '@/components/ui/badge'
 import {
@@ -21,7 +22,7 @@ defineProps<{
 </script>
 
 <template>
-  <div v-if="tasks.length" :class="listTableClasses.container" :aria-busy="loading">
+  <div :class="listTableClasses.container" :aria-busy="loading">
     <Table :class="listTableClasses.table">
       <TableHeader :class="listTableClasses.header">
         <TableRow class="whitespace-nowrap">
@@ -78,6 +79,17 @@ defineProps<{
         </TableRow>
       </TableHeader>
       <TableBody :class="listTableClasses.body">
+        <EmptyTableRow
+          v-if="!tasks.length"
+          :loading="loading"
+          :colspan="
+            7 +
+            (showWarehouse ? 1 : 0) +
+            ($slots['selection-header'] ? 1 : 0) +
+            ($slots.reason ? 1 : 0) +
+            ($slots.actions ? 1 : 0)
+          "
+        />
         <TableRow
           v-for="task in tasks"
           :key="task.id"

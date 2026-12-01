@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { t } from '@/i18n'
+import FeedbackNotice from '@/components/common/FeedbackNotice.vue'
 import { computed, ref } from 'vue'
 import { ApiError, errorMessage } from '@/api/client'
 import { Badge } from '@/components/ui/badge'
@@ -17,7 +18,7 @@ import {
 const props = defineProps<{
   label: string
   record?: { name: string; code: string; enabled: boolean }
-  description: string
+  description?: string
   disableHint?: string
   disableStatusChange?: boolean
   extraAction?: {
@@ -119,7 +120,9 @@ function refresh() {
     <DialogContent class="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
       <DialogHeader class="pe-8">
         <DialogTitle>{{ title }}</DialogTitle>
-        <DialogDescription>{{ record?.code || description }}</DialogDescription>
+        <DialogDescription :class="!record?.code && !description ? 'sr-only' : undefined">{{
+          record?.code || description || label
+        }}</DialogDescription>
       </DialogHeader>
 
       <form v-if="mode === 'form'" class="space-y-4" @submit.prevent="submit">
@@ -177,7 +180,7 @@ function refresh() {
       </form>
 
       <div v-if="versionConflict" class="space-y-2">
-        <p>{{ t`${label}资料已更新，请刷新列表后再操作。` }}</p>
+        <FeedbackNotice :message="t`${label}资料已更新，请刷新列表后再操作。`" />
         <Button variant="outline" @click="refresh">{{ t('刷新列表') }}</Button>
       </div>
     </DialogContent>

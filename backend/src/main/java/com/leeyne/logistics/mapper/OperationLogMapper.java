@@ -1,5 +1,6 @@
 package com.leeyne.logistics.mapper;
 
+import com.leeyne.logistics.entity.DispatchBatch;
 import com.leeyne.logistics.entity.Task;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
@@ -39,4 +40,20 @@ public interface OperationLogMapper {
             @Param("action") String action,
             @Param("nextStatus") String nextStatus
     );
+
+    @Insert("""
+        insert into operation_logs (actor_id, warehouse_id, action,entity_type, entity_id, details, created_at)
+        values (
+            #{batch.adoptedBy}, #{batch.warehouseId}, 'planning_adopt',
+            'dispatch_batch', #{batch.id},
+            JSON_OBJECT(
+                'jobId', #{jobId},
+                'batchNo', #{batch.batchNo},
+                'routeCount', #{batch.routeCount},
+                'taskCount', #{batch.taskCount}
+            ),
+            UTC_TIMESTAMP(6)
+        )
+        """)
+    int insertBatchAdopt(@Param("jobId") long jobId, @Param("batch") DispatchBatch batch);
 }

@@ -24,7 +24,7 @@ import TaskDetailsDialog from '@/components/tasks/TaskDetailsDialog.vue'
 import TaskForm from '@/components/tasks/TaskForm.vue'
 import TaskTable from '@/components/tasks/TaskTable.vue'
 import TaskImportDialog from '@/components/tasks/TaskImportDialog.vue'
-import { Alert, AlertDescription } from '@/components/ui/alert'
+import FeedbackNotice from '@/components/common/FeedbackNotice.vue'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -126,6 +126,9 @@ async function loadTasks(page = currentPage.value, requestedFilters = appliedFil
     appliedFilters.value = requestedFilters
   } catch (error) {
     if (!controller.signal.aborted) {
+      tasks.value = []
+      total.value = 0
+      totalPages.value = 0
       loadError.value = errorMessage(error, t('无法加载配送任务，请稍后重试。'))
     }
   } finally {
@@ -161,15 +164,23 @@ function openPlanning() {
   const first = selected[0]
   const account = currentUser.value
   if (!first || !account) return
-  if (selected.some((task) => task.status !== 'ready'
-    || task.warehouseId !== first.warehouseId || task.businessDate !== first.businessDate)) {
+  if (
+    selected.some(
+      (task) =>
+        task.status !== 'ready' ||
+        task.warehouseId !== first.warehouseId ||
+        task.businessDate !== first.businessDate,
+    )
+  ) {
     showNotice(t('请选择同一仓库、同一配送日期的已备齐任务。'), 'destructive')
     return
   }
 
   void router.push({
     name: 'Planning',
-    state: { planningSelection: { accountId: account.id, tasks: selected.map((task) => ({ ...task })) } },
+    state: {
+      planningSelection: { accountId: account.id, tasks: selected.map((task) => ({ ...task })) },
+    },
   })
 }
 
@@ -291,7 +302,10 @@ onUnmounted(() => controller.abort())
           <div class="grid shrink-0 grid-cols-2 gap-2">
             <Dialog :open="createOpen" @update:open="setCreateOpen">
               <DialogTrigger as-child>
-                <Button class="w-full" :disabled="loading || creating || loadingWarehouses || !!warehouseError">
+                <Button
+                  class="w-full"
+                  :disabled="loading || creating || loadingWarehouses || !!warehouseError"
+                >
                   {{ t('新增任务') }}
                 </Button>
               </DialogTrigger>
@@ -316,30 +330,13 @@ onUnmounted(() => controller.abort())
         </div>
       </div>
 
-      <Alert v-if="warehouseError" variant="destructive">
-        <AlertDescription>{{ warehouseError }}</AlertDescription>
-        <Button size="sm" variant="outline" class="mt-2 w-fit" @click="loadWarehouses">{{
-          t('重试加载仓库')
-        }}</Button>
-      </Alert>
+      <FeedbackNotice v-if="warehouseError" variant="destructive" :message="warehouseError" />
 
       <p v-if="loading" role="status" class="text-sm text-gray-500 dark:text-gray-400">
         {{ t('正在加载配送任务…') }}
       </p>
 
-      <Alert v-if="loadError" variant="destructive">
-        <AlertDescription>{{ loadError }}</AlertDescription>
-        <Button size="sm" variant="outline" class="mt-2 w-fit" @click="loadTasks()">{{
-          t('重新加载列表')
-        }}</Button>
-      </Alert>
-
-      <p
-        v-if="!tasks.length && !loading && !loadError"
-        class="py-6 text-center text-sm text-gray-500 dark:text-gray-400"
-      >
-        {{ t('暂无符合条件的配送任务。') }}
-      </p>
+      <FeedbackNotice v-if="loadError" variant="destructive" :message="loadError" />
 
       <TaskTable
         :tasks="tasks"

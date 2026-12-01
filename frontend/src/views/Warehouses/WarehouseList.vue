@@ -3,13 +3,14 @@ import { t } from '@/i18n'
 import { onMounted, onUnmounted, reactive, ref } from 'vue'
 import { errorMessage } from '@/api/client'
 import { listWarehouses, type Warehouse } from '@/api/warehouses'
+import EmptyTableRow from '@/components/common/EmptyTableRow.vue'
 import ComponentCard from '@/components/common/ComponentCard.vue'
 import OperationNotice, {
   type OperationNoticeMessage,
 } from '@/components/common/OperationNotice.vue'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import AdminLayout from '@/components/layout/AdminLayout.vue'
-import { Alert, AlertDescription } from '@/components/ui/alert'
+import FeedbackNotice from '@/components/common/FeedbackNotice.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Field, FieldLabel } from '@/components/ui/field'
@@ -63,6 +64,9 @@ async function loadWarehouses(page = currentPage.value, requestedFilters = appli
     total.value = result.total
   } catch (error) {
     if (!controller.signal.aborted) {
+      warehouses.value = []
+      total.value = 0
+      totalPages.value = 0
       loadError.value = errorMessage(error, t('无法加载仓库列表，请稍后重试。'))
     }
   } finally {
@@ -134,21 +138,9 @@ onUnmounted(() => controller.abort())
         {{ t('正在加载仓库…') }}
       </p>
 
-      <Alert v-if="loadError" variant="destructive">
-        <AlertDescription>{{ loadError }}</AlertDescription>
-        <Button class="mt-2 w-fit" variant="outline" size="sm" @click="loadWarehouses()">
-          {{ t('重新加载列表') }}
-        </Button>
-      </Alert>
-      <p
-        v-else-if="!loading && !warehouses.length"
-        class="py-6 text-center text-sm text-gray-500 dark:text-gray-400"
-      >
-        {{ t('暂无符合条件的仓库。') }}
-      </p>
+      <FeedbackNotice v-if="loadError" variant="destructive" :message="loadError" />
 
       <div
-        v-if="warehouses.length && !loadError"
         class="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800"
         :aria-busy="loading"
       >
@@ -175,6 +167,7 @@ onUnmounted(() => controller.abort())
             </TableRow>
           </TableHeader>
           <TableBody class="divide-y divide-gray-100 dark:divide-gray-800">
+            <EmptyTableRow v-if="!warehouses.length" :colspan="5" :loading="loading" />
             <TableRow v-for="warehouse in warehouses" :key="warehouse.id">
               <TableCell class="px-4 py-3 whitespace-nowrap">{{ warehouse.displayCode }}</TableCell>
               <TableCell class="min-w-32 px-4 py-3 font-medium wrap-break-word">{{

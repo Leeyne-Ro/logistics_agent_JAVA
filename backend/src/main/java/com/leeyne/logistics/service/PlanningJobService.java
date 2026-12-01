@@ -10,13 +10,18 @@ import com.leeyne.logistics.exception.ErrorCode;
 import com.leeyne.logistics.mapper.*;
 import com.leeyne.logistics.security.CurrentAccount;
 import com.leeyne.logistics.security.LoginUser;
+import com.leeyne.logistics.dto.response.PlanningAdoptResponse;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import tools.jackson.core.JacksonException;
@@ -29,10 +34,8 @@ import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
+import java.time.*;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 
 @Service
@@ -50,6 +53,13 @@ public class PlanningJobService {
     private final PlanningJobMapper planningJobMapper;
     private final ObjectMapper objectMapper;
     private final MessageSource messageSource;
+    private final DispatchBatchMapper dispatchBatchMapper;
+    private final RouteMapper routeMapper;
+    private final TransactionTemplate adoptionTransaction;
+    private final OperationLogMapper operationLogMapper;
+    private static final DateTimeFormatter BATCH_ADOPTION_TIME =
+            DateTimeFormatter.ofPattern("MMddHHmmss", Locale.ROOT)
+                    .withZone(ZoneId.of("Asia/Shanghai"));
 
     private record SelectedCapacity(Vehicle vehicle, User driver, OffsetDateTime latestReturnAt) {}     // 运力
 
@@ -90,7 +100,7 @@ public class PlanningJobService {
 
     private record MapRoute(long vehicleId, List<MapPoint> stops, List<List<List<BigDecimal>>> segments) {}
 
-    public PlanningJobService(TaskMapper taskMapper, VehicleMapper vehicleMapper, UserMapper userMapper, CurrentAccount currentAccount, WarehouseMapper warehouseMapper, PlanningJobMapper planningJobMapper, ObjectMapper objectMapper, MessageSource messageSource) {
+    public PlanningJobService(TaskMapper taskMapper, VehicleMapper vehicleMapper, UserMapper userMapper, CurrentAccount currentAccount, WarehouseMapper warehouseMapper, PlanningJobMapper planningJobMapper, ObjectMapper objectMapper, MessageSource messageSource, DispatchBatchMapper dispatchBatchMapper, RouteMapper routeMapper, PlatformTransactionManager transactionManager, OperationLogMapper operationLogMapper) {
         this.taskMapper = taskMapper;
         this.vehicleMapper = vehicleMapper;
         this.userMapper = userMapper;
@@ -99,6 +109,11 @@ public class PlanningJobService {
         this.planningJobMapper = planningJobMapper;
         this.objectMapper = objectMapper;
         this.messageSource = messageSource;
+        this.dispatchBatchMapper = dispatchBatchMapper;
+        this.routeMapper = routeMapper;
+        this.adoptionTransaction = new TransactionTemplate(transactionManager);
+        this.operationLogMapper = operationLogMapper;
+        this.adoptionTransaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
 
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(3_000);
@@ -707,4 +722,534 @@ public class PlanningJobService {
         return result;
     }
 
+    private String generateBatchNo(
+            LocalDate businessDate,
+            long actorId,
+            int routeCount,
+            int taskCount,
+            OffsetDateTime adoptedAt
+    ) {
+        return String.format(
+                Locale.ROOT,
+                "%s%04d%02d%02d%s",
+                businessDate.format(DateTimeFormatter.BASIC_ISO_DATE),
+                actorId,
+                routeCount,
+                taskCount,
+                BATCH_ADOPTION_TIME.format(adoptedAt)
+        );
+    }
+
+    public PlanningAdoptResponse adopt(long jobId) {
+        PlanningJob job = requireAccessibleJob(jobId);
+
+        DispatchBatch existingBatch = dispatchBatchMapper.findAdoptedByJobId(jobId);
+        if (existingBatch != null) return PlanningAdoptResponse.from(existingBatch);
+
+        if (!"succeeded".equals(job.getStatus())) {
+            throw new BusinessException(ErrorCode.PLANNING_RESULT_NOT_READY);
+        }
+
+        String snapshot = planningJobMapper.findResultSnapshot(jobId);
+        if (snapshot == null) {
+            throw new IllegalStateException("Succeeded planning job has no result");
+        }
+
+        PlanningInputSnapshot input = objectMapper.readValue(job.getInputSnapshot(), PlanningInputSnapshot.class);
+        FixedMatrixPlanningSolver.Result result = objectMapper.readValue(snapshot, FixedMatrixPlanningSolver.Result.class);
+
+        if (result.routes().isEmpty()) {
+            throw new BusinessException(ErrorCode.PLANNING_NO_ROUTES_TO_ADOPT);
+        }
+        if (!input.departureAt().toInstant().isAfter(Instant.now())) {
+            throw new BusinessException(ErrorCode.PLANNING_DEPARTURE_TIME_INVALID);
+        }
+
+        Map<Long, String> mapSnapshots = prepareAdoptionMaps(input, result);
+
+        return adoptionTransaction.execute(status -> adoptInTransaction(jobId, mapSnapshots));
+    }
+
+//    @Transactional(isolation = Isolation.READ_COMMITTED)
+    private PlanningAdoptResponse adoptInTransaction(long jobId, Map<Long, String> mapSnapshots) {
+
+        PlanningJob selectedJob = requireAccessibleJob(jobId);
+        Long warehouseId = selectedJob.getWarehouseId();
+
+        Warehouse warehouse = warehouseMapper.getWarehouseByIdForUpdate(warehouseId);
+        if (warehouse == null) {
+            throw new BusinessException(ErrorCode.WAREHOUSE_NOT_FOUND);
+        }
+
+        PlanningJob job = planningJobMapper.findJobByIdForUpdate(jobId);
+        if (job == null) {
+            throw new BusinessException(ErrorCode.PLANNING_JOB_NOT_FOUND);
+        }
+
+        if (!Objects.equals(warehouseId, job.getWarehouseId())) {
+            throw new BusinessException(ErrorCode.DATA_VERSION_CONFLICT);
+        }
+
+        DispatchBatch existingBatch = dispatchBatchMapper.findAdoptedByJobId(jobId);
+        if (existingBatch != null) {
+            return PlanningAdoptResponse.from(existingBatch);
+        }
+
+        if (!Boolean.TRUE.equals(warehouse.getEnabled())) {
+            throw new BusinessException(ErrorCode.WAREHOUSE_DISABLED);
+        }
+
+        if (!"succeeded".equals(job.getStatus())) {
+            throw new BusinessException(ErrorCode.PLANNING_RESULT_NOT_READY);
+        }
+
+        String resultSnapshot = planningJobMapper.findResultSnapshot(jobId);
+        if (resultSnapshot == null) {
+            throw new IllegalStateException("Succeeded planning job has no result");
+        }
+
+        PlanningInputSnapshot input = objectMapper.readValue(job.getInputSnapshot(), PlanningInputSnapshot.class);
+        FixedMatrixPlanningSolver.Result result = objectMapper.readValue(resultSnapshot, FixedMatrixPlanningSolver.Result.class);
+
+        if (result.routes().isEmpty()) {
+            throw new BusinessException(ErrorCode.PLANNING_NO_ROUTES_TO_ADOPT);
+        }
+
+        if (!input.departureAt().toInstant().isAfter(Instant.now())) {
+            throw new BusinessException(ErrorCode.PLANNING_DEPARTURE_TIME_INVALID);
+        }
+
+        List<Long> taskIds = input.tasks().stream()
+                .map(TaskSnapshot::id)
+                .toList();
+
+        List<Task> lockedTasks = taskMapper.findByIdsForUpdate(taskIds);
+        if (lockedTasks.size() != taskIds.size()) {
+            throw new BusinessException(ErrorCode.TASK_NOT_FOUND);
+        }
+
+        Map<Long, TaskSnapshot> expectedTasks = new HashMap<>();
+        for (TaskSnapshot task : input.tasks()) {
+            expectedTasks.put(task.id(), task);
+        }
+
+        Map<Long, Task> tasksById = new HashMap<>();
+        for (Task task : lockedTasks) {
+            TaskSnapshot expected = expectedTasks.get(task.getId());
+
+            if (!Objects.equals(task.getVersion(), expected.version())
+                    || !Objects.equals(task.getWarehouseId(), warehouseId)
+                    || !Objects.equals(task.getBusinessDate(), input.businessDate())) {
+                throw new BusinessException(ErrorCode.DATA_VERSION_CONFLICT);
+            }
+
+            if (!"ready".equals(task.getStatus()) || task.getBatchId() != null || task.getRouteId() != null) {
+                throw new BusinessException(ErrorCode.PLANNING_TASK_NOT_READY);
+            }
+
+            tasksById.put(task.getId(), task);
+        }
+
+        if (!Objects.equals(warehouse.getId(), input.warehouse().id())
+                || !Objects.equals(warehouse.getVersion(), input.warehouse().version())) {
+            throw new BusinessException(ErrorCode.DATA_VERSION_CONFLICT);
+        }
+
+        List<Long> vehicleIds = input.capacity().stream()
+                .map(CapacitySnapshot::vehicleId)
+                .toList();
+
+        Map<Long, Vehicle> vehiclesById = new HashMap<>();
+        for (Vehicle vehicle : vehicleMapper.findByIdsForUpdate(vehicleIds)) {
+            vehiclesById.put(vehicle.getId(), vehicle);
+        }
+
+        for (CapacitySnapshot capacity : input.capacity()) {
+            Vehicle vehicle = vehiclesById.get(capacity.vehicleId());
+
+            if (vehicle == null
+                    || !Objects.equals(vehicle.getWarehouseId(), warehouseId)
+                    || !Boolean.TRUE.equals(vehicle.getEnabled())) {
+                throw new BusinessException(ErrorCode.PLANNING_VEHICLE_UNAVAILABLE);
+            }
+
+            if (!Objects.equals(vehicle.getVersion(), capacity.vehicleVersion())) {
+                throw new BusinessException(ErrorCode.DATA_VERSION_CONFLICT);
+            }
+        }
+
+        List<Long> driverIds = input.capacity().stream()
+                .map(CapacitySnapshot::driverId)
+                .sorted().toList();
+
+        Map<Long, User> driversById = new HashMap<>();
+        for (Long driverId : driverIds) {
+            User driver = userMapper.getUserByIdForUpdate(driverId);
+            if (driver == null) {
+                throw new BusinessException(ErrorCode.PLANNING_DRIVER_UNAVAILABLE);
+            }
+            driversById.put(driverId, driver);
+        }
+
+        for (CapacitySnapshot capacity : input.capacity()) {
+            User driver = driversById.get(capacity.driverId());
+
+            if (!Objects.equals(driver.getWarehouseId(), warehouseId)
+                    || !Boolean.TRUE.equals(driver.getEnabled())
+                    || !"driver".equals(driver.getRole())) {
+                throw new BusinessException(ErrorCode.PLANNING_DRIVER_UNAVAILABLE);
+            }
+
+            if (!Objects.equals(driver.getVersion(), capacity.driverVersion())) {
+                throw new BusinessException(ErrorCode.DATA_VERSION_CONFLICT);
+            }
+        }
+
+        Set<Long> assignedTaskIds = new HashSet<>();
+
+        for (var route : result.routes()) {
+            if (route.stops().isEmpty()) {
+                throw new BusinessException(ErrorCode.PLANNING_RESULT_INVALID);
+            }
+
+            for (var stop : route.stops()) {
+                if (!tasksById.containsKey(stop.taskId()) || !assignedTaskIds.add(stop.taskId())) {
+                    throw new BusinessException(ErrorCode.PLANNING_RESULT_INVALID);
+                }
+            }
+        }
+
+        Set<Long> accountedTaskIds = new HashSet<>(assignedTaskIds);
+
+        for (Long taskId : result.unassignedTaskIds()) {
+            if (!tasksById.containsKey(taskId) || !accountedTaskIds.add(taskId)) {
+                throw new BusinessException(ErrorCode.PLANNING_RESULT_INVALID);
+            }
+        }
+
+        if (accountedTaskIds.size() != tasksById.size()) {
+            throw new BusinessException(ErrorCode.PLANNING_RESULT_INVALID);
+        }
+
+        String matrixSnapshot = planningJobMapper.findMatrixSnapshot(jobId);
+        if (matrixSnapshot == null) {
+            throw new BusinessException(ErrorCode.PLANNING_RESULT_INVALID);
+        }
+
+        RoadMatrix matrix = objectMapper.readValue(matrixSnapshot, RoadMatrix.class);
+
+        Set<Long> matrixTaskIds = new HashSet<>(matrix.taskIds());
+        if (matrix.warehouseId() != warehouseId
+                || matrixTaskIds.size() != matrix.taskIds().size()
+                || !matrixTaskIds.equals(expectedTasks.keySet())) {
+            throw new BusinessException(ErrorCode.PLANNING_RESULT_INVALID);
+        }
+
+        int nodeCount = matrix.taskIds().size() + 1;
+        if (matrix.travelSeconds().length != nodeCount
+                || matrix.distanceMeters().length != nodeCount) {
+            throw new BusinessException(ErrorCode.PLANNING_RESULT_INVALID);
+        }
+
+        for (int node = 0; node < nodeCount; node++) {
+            if (matrix.travelSeconds()[node].length != nodeCount
+                    || matrix.distanceMeters()[node].length != nodeCount) {
+                throw new BusinessException(ErrorCode.PLANNING_RESULT_INVALID);
+            }
+        }
+
+        Map<Long, Integer> nodeIndexByTaskId = new HashMap<>();
+        for (int i = 0; i < matrix.taskIds().size(); i++) {
+            nodeIndexByTaskId.put(matrix.taskIds().get(i), i + 1);
+        }
+
+        // capacityByVehicleId保存提交时选定的[车辆＋司机]组合
+        Map<Long, CapacitySnapshot> capacityByVehicleId = new HashMap<>();
+        for (CapacitySnapshot capacity : input.capacity()) {
+            capacityByVehicleId.put(capacity.vehicleId(), capacity);
+        }
+
+        Set<Long> usedVehicleIds = new HashSet<>();     // 两个集合用来防止一辆车或一个司机出现在多条路线
+        Set<Long> usedDriverIds = new HashSet<>();
+
+        // 资源时间冲突
+        for (var route : result.routes()) {
+            CapacitySnapshot capacity = capacityByVehicleId.get(route.vehicleId());
+
+            if (capacity == null
+                    || capacity.driverId() != route.driverId()
+                    || !usedVehicleIds.add(route.vehicleId())
+                    || !usedDriverIds.add(route.driverId())) {
+                throw new BusinessException(ErrorCode.PLANNING_RESULT_INVALID);
+            }
+
+            BigDecimal totalWeight = BigDecimal.ZERO;
+            BigDecimal totalVolume = BigDecimal.ZERO;
+
+            OffsetDateTime availableAt = input.departureAt();
+            int fromNode = 0;
+            long distanceMeters = 0;
+
+            for (var stop : route.stops()) {
+                TaskSnapshot task = expectedTasks.get(stop.taskId());
+                int toNode = nodeIndexByTaskId.get(task.id());
+
+                long travelSeconds = matrix.travelSeconds()[fromNode][toNode];
+                long legDistance = matrix.distanceMeters()[fromNode][toNode];
+                if (travelSeconds < 0 || legDistance < 0) {
+                    throw new BusinessException(ErrorCode.PLANNING_RESULT_INVALID);
+                }
+
+                OffsetDateTime arrival = availableAt.plusSeconds(travelSeconds);
+                OffsetDateTime start = arrival.isBefore(task.receiveStartAt()) ? task.receiveStartAt() : arrival;
+                OffsetDateTime finish = start.plusSeconds(task.serviceDurationSeconds());
+
+                if (!arrival.isEqual(stop.arrivalAt())
+                        || !start.isEqual(stop.serviceStartAt())
+                        || !finish.isEqual(stop.departureAt())
+                        || finish.isAfter(task.receiveEndAt())) {
+                    throw new BusinessException(ErrorCode.PLANNING_RESULT_INVALID);
+                }
+
+                totalWeight = totalWeight.add(task.weightKg());
+                totalVolume = totalVolume.add(task.volumeM3());
+                distanceMeters = Math.addExact(distanceMeters, legDistance);
+                availableAt = finish;
+                fromNode = toNode;
+            }
+
+            // 返仓复核
+            long returnSeconds = matrix.travelSeconds()[fromNode][0];
+            long returnDistance = matrix.distanceMeters()[fromNode][0];
+            if (returnSeconds < 0 || returnDistance < 0) {
+                throw new BusinessException(ErrorCode.PLANNING_RESULT_INVALID);
+            }
+
+            OffsetDateTime returnAt = availableAt.plusSeconds(returnSeconds);
+            distanceMeters = Math.addExact(distanceMeters, returnDistance);
+
+            if (!returnAt.isEqual(route.returnAt())
+                    || returnAt.isAfter(capacity.latestReturnAt())
+                    || distanceMeters != route.distanceMeters()) {
+                throw new BusinessException(ErrorCode.PLANNING_RESULT_INVALID);
+            }
+
+            if (totalWeight.compareTo(capacity.capacityWeightKg()) > 0
+                    || totalVolume.compareTo(capacity.capacityVolumeM3()) > 0) {
+                throw new BusinessException(ErrorCode.PLANNING_RESULT_INVALID);
+            }
+
+            long conflicts = routeMapper.countResourceConflicts(
+                    route.vehicleId(),
+                    route.driverId(),
+                    input.departureAt().withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime(),
+                    route.returnAt().withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime()
+            );
+
+            if (conflicts > 0) {
+                throw new BusinessException(ErrorCode.PLANNING_RESOURCE_TIME_CONFLICT);
+            }
+        }
+
+        // 组合批次对象
+        LoginUser actor = currentAccount.getLoginUser();
+        OffsetDateTime adoptedAt = OffsetDateTime.now(ZoneOffset.UTC);
+
+        if (!input.departureAt().toInstant().isAfter(adoptedAt.toInstant())) {
+            throw new BusinessException(ErrorCode.PLANNING_DEPARTURE_TIME_INVALID);
+        }
+
+        DispatchBatch batch = new DispatchBatch();
+        batch.setBatchNo(generateBatchNo(
+                input.businessDate(),
+                actor.getId(),
+                result.routes().size(),
+                assignedTaskIds.size(),
+                adoptedAt
+        ));
+        batch.setWarehouseId(warehouseId);
+        batch.setBusinessDate(input.businessDate());
+        batch.setPlannedDepartureAt(
+                input.departureAt().withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime()
+        );
+        batch.setRouteCount(result.routes().size());
+        batch.setTaskCount(assignedTaskIds.size());
+        batch.setStatus("pending_departure");
+        batch.setAdoptedBy(actor.getId());
+        batch.setAdoptedAt(adoptedAt.toLocalDateTime());
+        batch.setVersion(1);
+        batch.setWarehouseSnapshot(objectMapper.writeValueAsString(Map.of(      // 保存仓库快照
+                "id", warehouse.getId(),
+                "name", warehouse.getName(),
+                "address", warehouse.getAddress(),
+                "longitude", warehouse.getLongitude(),
+                "latitude", warehouse.getLatitude(),
+                "version", warehouse.getVersion()
+        )));
+
+        // 插入批次
+        try {
+            int insertedRows = dispatchBatchMapper.insert(batch);
+            if (insertedRows != 1 || batch.getId() == null) {
+                throw new IllegalStateException("Dispatch batch insert failed");
+            }
+        } catch (DuplicateKeyException e) {
+            throw new BusinessException(ErrorCode.PLANNING_BATCH_NUMBER_CONFLICT, e);
+        }
+
+        for (var plannedRoute : result.routes()) {
+            CapacitySnapshot capacity = capacityByVehicleId.get(plannedRoute.vehicleId());
+
+            Route route = new Route();
+            route.setBatchId(batch.getId());
+            route.setWarehouseId(warehouseId);
+            route.setVehicleId(plannedRoute.vehicleId());
+            route.setDriverId(plannedRoute.driverId());
+            route.setStatus("assigned");
+
+            route.setPlannedDepartureAt(batch.getPlannedDepartureAt());
+            route.setPlannedReturnAt(
+                    plannedRoute.returnAt()
+                            .withOffsetSameInstant(ZoneOffset.UTC)
+                            .toLocalDateTime()
+            );
+            route.setLatestReturnAt(
+                    capacity.latestReturnAt()
+                            .withOffsetSameInstant(ZoneOffset.UTC)
+                            .toLocalDateTime()
+            );
+            route.setDistanceM(plannedRoute.distanceMeters());
+
+            // 累计行驶、等待、服务时间和货量
+            long travelSeconds = 0;
+            long waitingSeconds = 0;
+            long serviceSeconds = 0;
+            BigDecimal totalWeight = BigDecimal.ZERO;
+            BigDecimal totalVolume = BigDecimal.ZERO;
+            int fromNode = 0;
+
+            for (var stop : plannedRoute.stops()) {
+                TaskSnapshot task = expectedTasks.get(stop.taskId());
+                int toNode = nodeIndexByTaskId.get(task.id());
+
+                travelSeconds = Math.addExact(travelSeconds, matrix.travelSeconds()[fromNode][toNode]);
+                waitingSeconds = Math.addExact(
+                        waitingSeconds,
+                        java.time.Duration.between(stop.arrivalAt(), stop.serviceStartAt()).getSeconds()
+                );
+                serviceSeconds = Math.addExact(serviceSeconds, task.serviceDurationSeconds());
+
+                totalWeight = totalWeight.add(task.weightKg());
+                totalVolume = totalVolume.add(task.volumeM3());
+                fromNode = toNode;
+            }
+
+            travelSeconds = Math.addExact(travelSeconds, matrix.travelSeconds()[fromNode][0]);
+
+            route.setTravelSeconds(travelSeconds);
+            route.setWaitingSeconds(waitingSeconds);
+            route.setServiceSeconds(serviceSeconds);
+            route.setTotalWeightKg(totalWeight);
+            route.setTotalVolumeM3(totalVolume);
+
+            // 保存车辆和司机信息
+            Vehicle vehicle = vehiclesById.get(plannedRoute.vehicleId());
+            User driver = driversById.get(plannedRoute.driverId());
+
+            route.setResourceSnapshot(objectMapper.writeValueAsString(Map.of(
+                    "vehicle", Map.of(
+                            "id", vehicle.getId(),
+                            "plateNumber", vehicle.getPlateNumber(),
+                            "capacityWeightKg", vehicle.getCapacityWeightKg(),
+                            "capacityVolumeM3", vehicle.getCapacityVolumeM3(),
+                            "version", vehicle.getVersion()
+                    ),
+                    "driver", Map.of(
+                            "id", driver.getId(),
+                            "username", driver.getUsername(),
+                            "name", driver.getName(),
+                            "version", driver.getVersion()
+                    )
+            )));
+
+            String mapSnapshot = mapSnapshots.get(plannedRoute.vehicleId());
+            if (mapSnapshot == null) {
+                throw new BusinessException(ErrorCode.PLANNING_RESULT_INVALID);
+            }
+            route.setMapSnapshot(mapSnapshot);
+
+            if (routeMapper.insert(route) != 1 || route.getId() == null) {
+                throw new IllegalStateException("Route insert failed");
+            }
+
+            int sequenceNo = 1;
+
+            for (var plannedStop : plannedRoute.stops()) {
+                Task task = tasksById.get(plannedStop.taskId());
+
+                RouteStop stop = new RouteStop();
+                stop.setRouteId(route.getId());
+                stop.setTaskId(task.getId());
+                stop.setSequenceNo(sequenceNo++);
+                stop.setTaskSnapshot(objectMapper.writeValueAsString(TaskResponse.from(task)));
+                stop.setArrivalAt(plannedStop.arrivalAt().withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime());
+                stop.setServiceStartAt(plannedStop.serviceStartAt().withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime());
+                stop.setDepartureAt(plannedStop.departureAt().withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime());
+                stop.setStatus("pending");
+
+                if (routeMapper.insertStop(stop) != 1 || stop.getId() == null) {
+                    throw new IllegalStateException("Route stop insert failed");
+                }
+
+                int assignedRows = taskMapper.assignToRoute(
+                        task.getId(),
+                        warehouseId,
+                        task.getVersion(),
+                        batch.getId(),
+                        route.getId(),
+                        actor.getId()
+                );
+
+                if (assignedRows != 1) {
+                    throw new BusinessException(ErrorCode.DATA_VERSION_CONFLICT);
+                }
+            }
+        }
+
+        if (planningJobMapper.markAdopted(jobId, batch.getId()) != 1) {
+            throw new IllegalStateException("Planning adoption link update failed");
+        }
+
+        if (operationLogMapper.insertBatchAdopt(jobId, batch) != 1) {
+            throw new IllegalStateException("Planning adoption log insert failed");
+        }
+
+        return PlanningAdoptResponse.from(batch);
+    }
+
+    // 准备地图快照
+    private Map<Long, String> prepareAdoptionMaps(PlanningInputSnapshot input, FixedMatrixPlanningSolver.Result result) {
+        Map<Long, String> snapshotsByVehicle = new HashMap<>();
+
+        for (var route : result.routes()) {
+            MapRoute mapRoute;
+
+            if ("amap_driving".equals(result.source())) {
+                mapRoute = buildMapRoute(input, route);
+            } else {
+                mapRoute = new MapRoute(
+                        route.vehicleId(),
+                        routeMapPoints(input, route),
+                        List.of()
+                );
+            }
+
+            ObjectNode snapshot = objectMapper.valueToTree(mapRoute);
+            snapshot.put("source", result.source());
+
+            snapshotsByVehicle.put(route.vehicleId(), objectMapper.writeValueAsString(snapshot));
+        }
+
+        return snapshotsByVehicle;
+    }
 }

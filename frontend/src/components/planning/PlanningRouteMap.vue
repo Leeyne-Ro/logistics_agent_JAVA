@@ -83,22 +83,28 @@ function loadAmap(key: string, security: NonNullable<AmapWindow['_AMapSecurityCo
 
 <script setup lang="ts">
 import { onMounted, ref, shallowRef, watch } from 'vue'
-import { errorMessage } from '@/api/client'
+import { ApiError, errorMessage } from '@/api/client'
+import OperationNotice, {
+  type OperationNoticeMessage,
+} from '@/components/common/OperationNotice.vue'
 import { getPlanningJobMapData, type PlanningMapRoute } from '@/api/planningJobs'
-import { Alert, AlertDescription } from '@/components/ui/alert'
+import { getDispatchBatchMapData } from '@/api/dispatchBatches'
+import FeedbackNotice from '@/components/common/FeedbackNotice.vue'
 import { Button } from '@/components/ui/button'
 import { locale, t } from '@/i18n'
 
 const props = defineProps<{
-  jobId: number
+  jobId?: number
+  batchId?: number
   selectedVehicle: string
   showRoutes: boolean
+  taskLabels?: Record<number, string>
 }>()
 const container = ref<HTMLDivElement | null>(null)
 const mapRoutes = shallowRef<PlanningMapRoute[]>([])
 const loading = ref(false)
 const loadError = ref('')
-const routeError = ref('')
+const notice = ref<OperationNoticeMessage | null>(null)
 const mapReady = ref(false)
 const refresh = ref(0)
 const routeColors = ['#465fff', '#00845a', '#c65c14', '#9d42ae', '#bc334a', '#177698']
@@ -136,7 +142,7 @@ function drawRoutes() {
       overlays.push(
         new amap.Marker({
           position: [stop.longitude, stop.latitude],
-          title: depot ? label : t`任务 #${stop.taskId}`,
+          title: depot ? label : props.taskLabels?.[stop.taskId!] || t('任务'),
           label: { content: label, direction: 'top' },
         }),
       )
@@ -164,7 +170,6 @@ onMounted(() => {
       })
       loading.value = true
       loadError.value = ''
-      routeError.value = ''
 
       const key = import.meta.env.VITE_AMAP_JS_KEY?.trim()
       const serviceHost = import.meta.env.VITE_AMAP_SECURITY_SERVICE_HOST?.trim()
@@ -204,44 +209,50 @@ onMounted(() => {
 })
 
 watch(
-  [() => props.jobId, () => props.showRoutes, mapReady],
-  async ([id, showRoutes, ready], _previous, onCleanup) => {
+  [() => props.jobId, () => props.batchId, () => props.showRoutes, mapReady],
+  async ([jobId, batchId, showRoutes, ready], _previous, onCleanup) => {
     const controller = new AbortController()
     onCleanup(() => controller.abort())
     mapRoutes.value = []
-    routeError.value = ''
-    map?.clearMap()
-    if (!ready || !showRoutes) return
+    notice.value = null
+    if (!ready || !showRoutes || (!jobId && !batchId)) {
+      map?.clearMap()
+      return
+    }
 
     try {
-      const data = await getPlanningJobMapData(id, controller.signal)
+      const data = batchId
+        ? await getDispatchBatchMapData(batchId, controller.signal)
+        : await getPlanningJobMapData(jobId!, controller.signal)
       if (controller.signal.aborted) return
       mapRoutes.value = data.routes
       drawRoutes()
     } catch (error) {
       if (!controller.signal.aborted) {
-        routeError.value = errorMessage(error, t('无法加载路线地图。'))
+        notice.value = {
+          variant: 'destructive',
+          message:
+            error instanceof ApiError && error.code === 'PLANNING_ROAD_DATA_UNAVAILABLE'
+              ? t('暂时无法获取道路数据，请刷新或稍后再试')
+              : errorMessage(error, t('暂时无法获取道路数据，请刷新或稍后再试')),
+        }
       }
     }
   },
   { immediate: true },
 )
-watch([() => props.selectedVehicle, locale], drawRoutes)
+watch([() => props.selectedVehicle, () => props.taskLabels, locale], drawRoutes)
 </script>
 
 <template>
   <p v-if="loading" role="status" class="text-sm text-gray-500 dark:text-gray-400">
     {{ t('正在加载地图…') }}
   </p>
-  <Alert v-if="loadError || routeError" variant="destructive">
-    <AlertDescription>{{ loadError || routeError }}</AlertDescription>
-    <Button class="mt-2 w-fit" variant="outline" size="sm" @click="refresh++">
-      {{ t('重试') }}
-    </Button>
-  </Alert>
+  <OperationNotice v-model="notice" />
+  <FeedbackNotice v-if="loadError" variant="destructive" :message="loadError" />
   <div
     ref="container"
-    class="h-[480px] w-full overflow-hidden rounded-xl"
+    class="h-[560px] w-full overflow-hidden rounded-xl sm:h-[600px]"
     :aria-label="t('路线地图')"
     :aria-busy="loading"
   />

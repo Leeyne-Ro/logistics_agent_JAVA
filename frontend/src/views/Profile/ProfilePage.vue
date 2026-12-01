@@ -15,7 +15,7 @@ import OperationNotice, {
 } from '@/components/common/OperationNotice.vue'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import AdminLayout from '@/components/layout/AdminLayout.vue'
-import { Alert, AlertDescription } from '@/components/ui/alert'
+import FeedbackNotice from '@/components/common/FeedbackNotice.vue'
 import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
@@ -94,12 +94,7 @@ onUnmounted(() => controller.abort())
         <p v-if="loading" role="status" class="text-sm text-gray-500 dark:text-gray-400">
           {{ t('正在加载个人信息…') }}
         </p>
-        <Alert v-else-if="loadError" variant="destructive">
-          <AlertDescription>{{ loadError }}</AlertDescription>
-          <Button class="mt-2 w-fit" size="sm" variant="outline" @click="loadProfile">{{
-            t('重新加载')
-          }}</Button>
-        </Alert>
+        <FeedbackNotice v-else-if="loadError" variant="destructive" :message="loadError" />
         <template v-else-if="profile">
           <dl class="grid gap-3 text-sm sm:grid-cols-2">
             <div class="sm:col-span-2">
