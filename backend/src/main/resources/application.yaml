@@ -8,6 +8,11 @@ spring:
   application:
     name: backend
 
+  task:
+    scheduling:
+      pool:
+        size: 2 # Road lookup/solving must not occupy the simulation scheduler's only thread.
+
   datasource:
     url: "jdbc:mysql://127.0.0.1:3306/logistics_java?connectionTimeZone=UTC"
     username: logistics_app
@@ -35,6 +40,9 @@ mybatis:
 
 
 app:
+  simulation:
+    enabled: "${SIMULATION_ENABLED:true}"
+    poll-delay-ms: 5000
   planning:
     amap:
       enabled: "${AMAP_ENABLED:false}"

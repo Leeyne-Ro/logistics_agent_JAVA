@@ -11,33 +11,14 @@ defineProps<AppSidebarHeaderProps>()
 
 <template>
   <SidebarHeader class="px-5 py-8">
-    <RouterLink to="/">
-      <template v-if="showContent">
-        <img
-          class="dark:hidden"
-          src="/images/logo/logo.svg"
-          alt="Logo"
-          width="150"
-          height="40"
-          :style="{ width: 'auto', height: 'auto' }"
-        />
-        <img
-          class="hidden dark:block"
-          src="/images/logo/logo-dark.svg"
-          alt="Logo"
-          width="150"
-          height="40"
-          :style="{ width: 'auto', height: 'auto' }"
-        />
-      </template>
-      <img
-        v-else
-        src="/images/logo/logo-icon.svg"
-        alt="Logo"
-        width="32"
-        height="32"
-        :style="{ width: 'auto', height: 'auto' }"
-      />
+    <RouterLink to="/" class="flex items-center gap-3" aria-label="Delivery Routes">
+      <img src="/images/logo/logo-icon.svg" alt="" width="32" height="32" class="size-8 shrink-0" />
+      <span
+        v-if="showContent"
+        class="whitespace-nowrap text-xl font-semibold text-gray-900 dark:text-white"
+      >
+        Delivery Routes
+      </span>
     </RouterLink>
   </SidebarHeader>
 </template>

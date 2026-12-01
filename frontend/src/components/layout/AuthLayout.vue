@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { t } from '@/i18n'
 import { RouterLink } from 'vue-router'
 import GridShape from '@/components/common/CommonGridShape.vue'
 import LanguageSwitcher from '@/components/common/LanguageSwitcher.vue'
@@ -22,12 +21,18 @@ import ThemeToggler from '@/components/full-width-pages/auth/ThemeToggler.vue'
           <GridShape />
 
           <div class="flex max-w-xs flex-col items-center">
-            <RouterLink to="/" class="mb-4 block">
-              <img width="231" height="48" src="/images/logo/auth-logo.svg" alt="Logo" />
+            <RouterLink to="/" class="flex items-center gap-3" aria-label="Delivery Routes">
+              <img
+                src="/images/logo/logo-icon.svg"
+                alt=""
+                width="48"
+                height="48"
+                class="size-12 shrink-0"
+              />
+              <span class="whitespace-nowrap text-3xl font-semibold text-white"
+                >Delivery Routes</span
+              >
             </RouterLink>
-            <p class="text-center text-gray-400 dark:text-white/60">
-              {{ t('Delivery Routes') }}
-            </p>
           </div>
         </div>
       </div>

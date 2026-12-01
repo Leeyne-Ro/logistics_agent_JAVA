@@ -1,5 +1,8 @@
 # Fail closed: real connection properties are supplied by Testcontainers.
 # No environment variables or development database credentials are needed.
+app:
+  simulation:
+    enabled: false
 spring:
   datasource:
     url: jdbc:mysql://127.0.0.1:1/isolated_test_only

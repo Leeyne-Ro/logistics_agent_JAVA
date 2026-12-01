@@ -13,6 +13,7 @@ export interface SubItem {
 export interface NavItem {
   name: string
   icon: Component
+  separatorAfter?: boolean
   path?: string
   new?: boolean
   target?: string

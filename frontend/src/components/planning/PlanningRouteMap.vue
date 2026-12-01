@@ -23,7 +23,9 @@ interface AmapSdk {
   Marker: new (options: {
     position: MapCoordinate
     title: string
-    label: { content: string; direction: 'top' }
+    content: HTMLElement
+    anchor: 'bottom-center'
+    zIndex: number
   }) => AmapOverlay
   Polyline: new (options: {
     path: MapCoordinate[]
@@ -90,7 +92,6 @@ import OperationNotice, {
 import { getPlanningJobMapData, type PlanningMapRoute } from '@/api/planningJobs'
 import { getDispatchBatchMapData } from '@/api/dispatchBatches'
 import FeedbackNotice from '@/components/common/FeedbackNotice.vue'
-import { Button } from '@/components/ui/button'
 import { locale, t } from '@/i18n'
 
 const props = defineProps<{
@@ -103,6 +104,7 @@ const props = defineProps<{
 const container = ref<HTMLDivElement | null>(null)
 const mapRoutes = shallowRef<PlanningMapRoute[]>([])
 const loading = ref(false)
+const routeLoading = ref(false)
 const loadError = ref('')
 const notice = ref<OperationNoticeMessage | null>(null)
 const mapReady = ref(false)
@@ -111,6 +113,51 @@ const routeColors = ['#465fff', '#00845a', '#c65c14', '#9d42ae', '#bc334a', '#17
 
 let map: AmapMap | undefined
 let sdk: AmapSdk | undefined
+
+function markerContent(depot: boolean, number: string, title: string) {
+  const content = document.createElement('div')
+  content.className = `h-10 w-8 ${depot ? 'text-error-500' : 'text-brand-500'}`
+  content.dataset.mapMarker = depot ? 'warehouse' : 'stop'
+  content.setAttribute('role', 'img')
+  content.setAttribute('aria-label', depot ? t('仓库') : `${number}. ${title}`)
+
+  const namespace = 'http://www.w3.org/2000/svg'
+  const svg = document.createElementNS(namespace, 'svg')
+  svg.setAttribute('viewBox', '0 0 32 40')
+  svg.setAttribute('class', 'size-full overflow-visible')
+  svg.setAttribute('aria-hidden', 'true')
+  const pin = document.createElementNS(namespace, 'path')
+  pin.setAttribute(
+    'd',
+    'M16 1C8.27 1 2 7.27 2 15c0 10 14 24 14 24s14-14 14-24C30 7.27 23.73 1 16 1Z',
+  )
+  pin.setAttribute('fill', 'currentColor')
+  pin.setAttribute('stroke', 'white')
+  pin.setAttribute('stroke-width', '1.5')
+  svg.append(pin)
+
+  if (depot) {
+    const center = document.createElementNS(namespace, 'circle')
+    center.setAttribute('cx', '16')
+    center.setAttribute('cy', '15')
+    center.setAttribute('r', '4')
+    center.setAttribute('fill', 'white')
+    svg.append(center)
+  } else {
+    const text = document.createElementNS(namespace, 'text')
+    text.setAttribute('x', '16')
+    text.setAttribute('y', '15.5')
+    text.setAttribute('text-anchor', 'middle')
+    text.setAttribute('dominant-baseline', 'central')
+    text.setAttribute('font-size', number.length > 2 ? '10' : '12')
+    text.setAttribute('font-weight', '700')
+    text.setAttribute('fill', 'white')
+    text.textContent = number
+    svg.append(text)
+  }
+  content.append(svg)
+  return content
+}
 
 function drawRoutes() {
   if (!map || !sdk) return
@@ -138,12 +185,15 @@ function drawRoutes() {
       const depot = stop.taskId === null
       if (depot && depotAdded) continue
       if (depot) depotAdded = true
-      const label = depot ? t('仓库') : String(++stopNumber)
+      const number = depot ? '' : String(++stopNumber)
+      const title = depot ? '' : props.taskLabels?.[stop.taskId!] || t('任务')
       overlays.push(
         new amap.Marker({
           position: [stop.longitude, stop.latitude],
-          title: depot ? label : props.taskLabels?.[stop.taskId!] || t('任务'),
-          label: { content: label, direction: 'top' },
+          title,
+          content: markerContent(depot, number, title),
+          anchor: 'bottom-center',
+          zIndex: depot ? 200 : 100,
         }),
       )
     }
@@ -215,11 +265,13 @@ watch(
     onCleanup(() => controller.abort())
     mapRoutes.value = []
     notice.value = null
+    routeLoading.value = false
     if (!ready || !showRoutes || (!jobId && !batchId)) {
       map?.clearMap()
       return
     }
 
+    routeLoading.value = true
     try {
       const data = batchId
         ? await getDispatchBatchMapData(batchId, controller.signal)
@@ -237,6 +289,8 @@ watch(
               : errorMessage(error, t('暂时无法获取道路数据，请刷新或稍后再试')),
         }
       }
+    } finally {
+      if (!controller.signal.aborted) routeLoading.value = false
     }
   },
   { immediate: true },
@@ -245,8 +299,8 @@ watch([() => props.selectedVehicle, () => props.taskLabels, locale], drawRoutes)
 </script>
 
 <template>
-  <p v-if="loading" role="status" class="text-sm text-gray-500 dark:text-gray-400">
-    {{ t('正在加载地图…') }}
+  <p v-if="loading || routeLoading" role="status" class="text-sm text-gray-500 dark:text-gray-400">
+    {{ loading ? t('正在加载地图…') : t('正在加载道路路线…') }}
   </p>
   <OperationNotice v-model="notice" />
   <FeedbackNotice v-if="loadError" variant="destructive" :message="loadError" />
@@ -254,6 +308,6 @@ watch([() => props.selectedVehicle, () => props.taskLabels, locale], drawRoutes)
     ref="container"
     class="h-[560px] w-full overflow-hidden rounded-xl sm:h-[600px]"
     :aria-label="t('路线地图')"
-    :aria-busy="loading"
+    :aria-busy="loading || routeLoading"
   />
 </template>

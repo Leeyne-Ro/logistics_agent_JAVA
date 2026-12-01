@@ -6,7 +6,7 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 
-public record PlanningJobListItem(
+public record PlanningJobResponse(
         Long jobId,
         Long warehouseId,
         String warehouseName,
@@ -19,8 +19,8 @@ public record PlanningJobListItem(
         OffsetDateTime createdAt,
         String errorMessage
 ) {
-    public static PlanningJobListItem from(PlanningJob job, String errorMessage) {
-        return new PlanningJobListItem(
+    public static PlanningJobResponse from(PlanningJob job, String errorMessage) {
+        return new PlanningJobResponse(
                 job.getId(),
                 job.getWarehouseId(),
                 job.getWarehouseName(),

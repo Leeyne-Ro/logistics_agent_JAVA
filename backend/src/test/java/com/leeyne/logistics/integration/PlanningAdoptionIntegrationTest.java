@@ -5,6 +5,7 @@ import com.leeyne.logistics.mapper.OperationLogMapper;
 import com.leeyne.logistics.service.PlanningJobClaimService;
 import com.leeyne.logistics.service.PlanningJobProcessor;
 import com.leeyne.logistics.service.PlanningJobService;
+import com.leeyne.logistics.service.DispatchSimulationService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,6 +32,7 @@ class PlanningAdoptionIntegrationTest extends MySqlIntegrationSupport {
     @Autowired PlanningJobClaimService claims;
     @Autowired PlanningJobProcessor processor;
     @Autowired PlanningJobService planning;
+    @Autowired DispatchSimulationService simulation;
     @MockitoSpyBean OperationLogMapper operationLogs;
 
     private long warehouse;
@@ -189,6 +191,18 @@ class PlanningAdoptionIntegrationTest extends MySqlIntegrationSupport {
             assertEquals(first.get(20, TimeUnit.SECONDS), second.get(20, TimeUnit.SECONDS));
         }
         assertCounts(1, 1, 1, 1);
+    }
+
+    @Test
+    void simulationCompletesBatchCreatedByRealAdoptionFlow() throws Exception {
+        long job = process("simulate-adoption", List.of(task));
+        long batch = data(send(HttpMethod.POST, adoptPath(job), null, 200)).path("batchId").asLong();
+        send(HttpMethod.DELETE, "/planning-jobs/" + job, null, 204);
+        simulation.advanceBatch(batch, departure.withOffsetSameInstant(ZoneOffset.UTC).plusHours(4).toLocalDateTime());
+        assertEquals("completed", jdbc.queryForObject("SELECT status FROM dispatch_batches WHERE id=?", String.class, batch));
+        assertEquals("completed", jdbc.queryForObject("SELECT status FROM delivery_tasks WHERE id=?", String.class, task));
+        assertEquals(5, jdbc.queryForObject("SELECT version FROM delivery_tasks WHERE id=?", Integer.class, task));
+        assertEquals(5, jdbc.queryForObject("SELECT COUNT(*) FROM operation_logs WHERE event_key IS NOT NULL", Integer.class));
     }
 
     private long createReadyTask(int weight) throws Exception {

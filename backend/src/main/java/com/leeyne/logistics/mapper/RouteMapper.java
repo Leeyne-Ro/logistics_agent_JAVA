@@ -5,6 +5,7 @@ import com.leeyne.logistics.entity.RouteStop;
 import org.apache.ibatis.annotations.*;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Mapper
 public interface RouteMapper {
@@ -58,4 +59,19 @@ public interface RouteMapper {
         """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insertStop(RouteStop stop);
+
+    @Select("""
+        select * from routes
+        where batch_id = #{batchId}
+        order by id
+        """)
+    List<Route> findByBatchId(@Param("batchId") long batchId);
+
+    @Select("""
+        select s.* from route_stops s
+        join routes r on r.id = s.route_id
+        where r.batch_id = #{batchId}
+        order by s.route_id, s.sequence_no
+        """)
+    List<RouteStop> findStopsByBatchId(@Param("batchId") long batchId);
 }

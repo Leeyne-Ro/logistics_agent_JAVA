@@ -386,7 +386,6 @@ export const english: Record<string, string> = {
   查看配送批次: 'View delivery batch',
   '正在采用…': 'Adopting…',
   '采用失败，请重试。': 'Could not adopt this result. Please try again.',
-  '采用后生成配送批次。': 'Adopting creates a delivery batch.',
   路线数: 'Routes',
   已安排任务数: 'Assigned tasks',
   未安排任务数: 'Unassigned tasks',
@@ -409,4 +408,15 @@ export const english: Record<string, string> = {
   体积: 'Volume',
   查看详情: 'View details',
   暂无数据: 'No data',
+  '正在加载道路路线…': 'Loading road routes…',
+  删除规划: 'Delete planning job',
+  '正在删除…': 'Deleting…',
+  '规划已删除。': 'Planning job deleted.',
+  '删除规划失败，请重试。': 'Could not delete the planning job. Please try again.',
+  '确认永久删除规划记录 #{0}？': 'Permanently delete planning job #{0}?',
+  取消: 'Cancel',
+  '采用成功，但规划记录未移除：{0}': 'Adopted, but the planning record could not be removed: {0}',
+  '采用成功，但无法打开配送批次详情。':
+    'Adopted, but the delivery batch details could not be opened.',
+  快捷入口: 'Quick links',
 }

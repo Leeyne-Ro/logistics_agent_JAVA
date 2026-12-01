@@ -18,12 +18,21 @@ defineProps<{
   showWarehouse?: boolean
   loading?: boolean
   selectedIds?: ReadonlySet<number>
+  truncateContent?: boolean
 }>()
 </script>
 
 <template>
-  <div :class="listTableClasses.container" :aria-busy="loading">
-    <Table :class="listTableClasses.table">
+  <div
+    :class="[listTableClasses.container, truncateContent && '[&_table]:min-w-[960px]']"
+    :aria-busy="loading"
+  >
+    <Table
+      :class="[
+        listTableClasses.table,
+        truncateContent && 'w-full table-fixed [&_td]:truncate [&_th]:truncate',
+      ]"
+    >
       <TableHeader :class="listTableClasses.header">
         <TableRow class="whitespace-nowrap">
           <TableCell
@@ -98,35 +107,72 @@ defineProps<{
           <TableCell v-if="$slots.selection" :class="listTableClasses.cell">
             <slot name="selection" :task="task" />
           </TableCell>
-          <TableCell :class="listTableClasses.cell" class="font-medium whitespace-nowrap">{{
-            task.displayCode
-          }}</TableCell>
-          <TableCell v-if="showWarehouse" :class="listTableClasses.cell">{{
-            task.warehouseName || '—'
-          }}</TableCell>
-          <TableCell :class="listTableClasses.cell" class="whitespace-nowrap">{{
-            task.businessDate
-          }}</TableCell>
+          <TableCell
+            :class="listTableClasses.cell"
+            class="font-medium whitespace-nowrap"
+            :title="truncateContent ? task.displayCode : undefined"
+            >{{ task.displayCode }}</TableCell
+          >
+          <TableCell
+            v-if="showWarehouse"
+            :class="listTableClasses.cell"
+            :title="truncateContent ? task.warehouseName || '—' : undefined"
+            >{{ task.warehouseName || '—' }}</TableCell
+          >
+          <TableCell
+            :class="listTableClasses.cell"
+            class="whitespace-nowrap"
+            :title="truncateContent ? task.businessDate : undefined"
+            >{{ task.businessDate }}</TableCell
+          >
           <TableCell :class="listTableClasses.cell">
-            <span class="block max-w-48 truncate" :title="task.storeNameSnapshot">
+            <span
+              class="block truncate"
+              :class="truncateContent ? 'max-w-full' : 'max-w-48'"
+              :title="task.storeNameSnapshot"
+            >
               {{ task.storeNameSnapshot }}
             </span>
           </TableCell>
-          <TableCell :class="listTableClasses.cell" class="whitespace-nowrap"
+          <TableCell
+            :class="listTableClasses.cell"
+            class="whitespace-nowrap"
+            :title="truncateContent ? `${task.weightKg} kg / ${task.volumeM3} m³` : undefined"
             >{{ task.weightKg }} kg / {{ task.volumeM3 }} m³</TableCell
           >
-          <TableCell :class="listTableClasses.cell" class="whitespace-nowrap">
+          <TableCell
+            :class="listTableClasses.cell"
+            class="whitespace-nowrap"
+            :title="
+              truncateContent
+                ? `${formatReceiveTime(task.receiveWindowStart)}–${formatReceiveTime(task.receiveWindowEnd)}`
+                : undefined
+            "
+          >
             {{ formatReceiveTime(task.receiveWindowStart) }}–{{
               formatReceiveTime(task.receiveWindowEnd)
             }}
           </TableCell>
-          <TableCell :class="listTableClasses.cell" class="whitespace-nowrap">{{
-            formatServiceDuration(task.serviceDurationSeconds)
-          }}</TableCell>
-          <TableCell :class="listTableClasses.cell">
-            <Badge :color="taskStatuses[task.status].color" size="sm">{{
-              t(taskStatuses[task.status].label)
-            }}</Badge>
+          <TableCell
+            :class="listTableClasses.cell"
+            class="whitespace-nowrap"
+            :title="
+              truncateContent ? formatServiceDuration(task.serviceDurationSeconds) : undefined
+            "
+            >{{ formatServiceDuration(task.serviceDurationSeconds) }}</TableCell
+          >
+          <TableCell
+            :class="listTableClasses.cell"
+            :title="truncateContent ? t(taskStatuses[task.status].label) : undefined"
+          >
+            <Badge
+              :color="taskStatuses[task.status].color"
+              size="sm"
+              :class="truncateContent ? 'max-w-full' : undefined"
+              ><span :class="truncateContent ? 'truncate' : undefined">{{
+                t(taskStatuses[task.status].label)
+              }}</span></Badge
+            >
           </TableCell>
           <TableCell v-if="$slots.reason" :class="listTableClasses.cell">
             <slot name="reason" :task="task" />

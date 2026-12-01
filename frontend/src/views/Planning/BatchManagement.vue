@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { errorMessage } from '@/api/client'
 import { listPlanningJobs, type PlanningJob, type PlanningStatus } from '@/api/planningJobs'
 import {
@@ -48,6 +48,7 @@ import {
 import { locale, t } from '@/i18n'
 import { XIcon } from '@/icons/layout'
 import { formatTaskDateTime } from '@/utils/taskTime'
+import { batchListQuery } from '@/utils/batchNavigation'
 
 const labels = {
   queued: { label: '排队中', color: 'gray' },
@@ -55,6 +56,9 @@ const labels = {
   succeeded: { label: '计算成功', color: 'success' },
   failed: { label: '计算失败', color: 'error' },
 } as const satisfies Record<PlanningStatus, unknown>
+
+const route = useRoute()
+const router = useRouter()
 
 const batchColumns = ['批次编号', '发出仓库', '配送日期', '路线数', '任务数', '状态', '操作']
 const batches = ref<DispatchBatch[]>([])
@@ -73,7 +77,7 @@ const filters = reactive({ ...defaults })
 const appliedFilters = ref({ ...defaults })
 let batchRequest: AbortController | undefined
 
-async function loadBatches(targetPage = batchPage.value, requested = appliedFilters.value) {
+async function fetchBatches(targetPage: number, requested: typeof defaults) {
   batchRequest?.abort()
   const controller = new AbortController()
   batchRequest = controller
@@ -96,6 +100,12 @@ async function loadBatches(targetPage = batchPage.value, requested = appliedFilt
     batchPage.value = result.page
     batchTotalPages.value = result.totalPages
     batchTotal.value = result.total
+    if (result.page !== targetPage) {
+      void router.replace({
+        name: 'Batches',
+        query: { ...route.query, page: result.page > 1 ? String(result.page) : undefined },
+      })
+    }
   } catch (error) {
     if (!controller.signal.aborted) {
       batches.value = []
@@ -107,6 +117,46 @@ async function loadBatches(targetPage = batchPage.value, requested = appliedFilt
     if (batchRequest === controller) batchLoading.value = false
   }
 }
+function readListLocation() {
+  const query = batchListQuery(route.query)
+  return {
+    page: /^[1-9]\d{0,8}$/.test(query.page ?? '') ? Number(query.page) : 1,
+    warehouse:
+      systemAdmin.value && /^[1-9]\d*$/.test(query.warehouseId ?? '') ? query.warehouseId! : 'all',
+    businessDate: /^\d{4}-\d{2}-\d{2}$/.test(query.businessDate ?? '') ? query.businessDate! : '',
+    status:
+      query.status && Object.prototype.hasOwnProperty.call(batchStatuses, query.status)
+        ? (query.status as BatchStatus)
+        : ('all' as const),
+  }
+}
+
+async function loadBatches(targetPage = batchPage.value, requested = appliedFilters.value) {
+  const query = {
+    ...route.query,
+    page: targetPage > 1 ? String(targetPage) : undefined,
+    warehouseId: requested.warehouse === 'all' ? undefined : requested.warehouse,
+    businessDate: requested.businessDate || undefined,
+    status: requested.status === 'all' ? undefined : requested.status,
+  }
+  const destination = { name: 'Batches', query }
+  if (router.resolve(destination).fullPath === route.fullPath) {
+    await fetchBatches(targetPage, requested)
+  } else {
+    await router.push(destination)
+  }
+}
+
+watch(
+  [() => JSON.stringify(batchListQuery(route.query)), locale],
+  () => {
+    const { page, ...selection } = readListLocation()
+    Object.assign(filters, selection)
+    void fetchBatches(page, selection)
+  },
+  { immediate: true },
+)
+
 function search() {
   void loadBatches(1, { ...filters })
 }
@@ -127,20 +177,13 @@ async function loadWarehouses() {
     warehouseLoading.value = false
   }
 }
-onMounted(() => {
-  void loadBatches()
-  void loadWarehouses()
-})
+onMounted(loadWarehouses)
 onUnmounted(() => {
   batchRequest?.abort()
   warehouseController.abort()
 })
-watch(locale, () => {
-  void loadBatches()
-  void loadWarehouses()
-})
+watch(locale, loadWarehouses)
 
-const route = useRoute()
 const open = ref(route.query.records === '1')
 const records = ref<PlanningJob[]>([])
 const page = ref(1)
@@ -307,9 +350,14 @@ onUnmounted(stopRefresh)
                 >
                 <TableCell :class="listTableClasses.cell"
                   ><Button as-child variant="outline" size="sm"
-                    ><RouterLink :to="{ name: 'BatchDetail', params: { batchId: batch.id } }">{{
-                      t('查看详情')
-                    }}</RouterLink></Button
+                    ><RouterLink
+                      :to="{
+                        name: 'BatchDetail',
+                        params: { batchId: batch.id },
+                        query: batchListQuery(route.query),
+                      }"
+                      >{{ t('查看详情') }}</RouterLink
+                    ></Button
                   ></TableCell
                 >
               </TableRow>
@@ -432,7 +480,12 @@ onUnmounted(stopRefresh)
                     variant="outline"
                     size="sm"
                   >
-                    <RouterLink :to="{ name: 'PlanningResult', params: { jobId: job.jobId } }"
+                    <RouterLink
+                      :to="{
+                        name: 'PlanningResult',
+                        params: { jobId: job.jobId },
+                        query: batchListQuery(route.query),
+                      }"
                       >{{ t('查看结果') }}
                     </RouterLink>
                   </Button>

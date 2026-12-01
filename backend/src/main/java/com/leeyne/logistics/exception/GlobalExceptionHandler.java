@@ -59,7 +59,8 @@ public class GlobalExceptionHandler {
                  VEHICLE_NOT_FOUND,
                  STORE_NOT_FOUND,
                  TASK_NOT_FOUND,
-                 PLANNING_JOB_NOT_FOUND
+                 PLANNING_JOB_NOT_FOUND,
+                 DISPATCH_BATCH_NOT_FOUND
                     -> HttpStatus.NOT_FOUND;   // 404
 
             case WAREHOUSE_LOCATION_DUPLICATE,

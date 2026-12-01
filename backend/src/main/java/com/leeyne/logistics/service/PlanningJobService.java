@@ -2,7 +2,8 @@ package com.leeyne.logistics.service;
 
 import com.leeyne.logistics.dto.common.PageResponse;
 import com.leeyne.logistics.dto.request.PlanningSubmitRequest;
-import com.leeyne.logistics.dto.response.PlanningJobListItem;
+import com.leeyne.logistics.dto.response.PlanningAdoptResponse;
+import com.leeyne.logistics.dto.response.PlanningJobResponse;
 import com.leeyne.logistics.dto.response.TaskResponse;
 import com.leeyne.logistics.entity.*;
 import com.leeyne.logistics.exception.BusinessException;
@@ -10,24 +11,19 @@ import com.leeyne.logistics.exception.ErrorCode;
 import com.leeyne.logistics.mapper.*;
 import com.leeyne.logistics.security.CurrentAccount;
 import com.leeyne.logistics.security.LoginUser;
-import com.leeyne.logistics.dto.response.PlanningAdoptResponse;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.MessageSource;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.context.MessageSource;
-import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientException;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -40,11 +36,7 @@ import java.util.*;
 
 @Service
 public class PlanningJobService {
-
-    @Value("${app.planning.amap.key:}")
-    private String amapKey;
-
-    private final RestClient amapClient;
+    private final AmapClient amapClient;
     private final TaskMapper taskMapper;
     private final VehicleMapper vehicleMapper;
     private final UserMapper userMapper;
@@ -100,7 +92,8 @@ public class PlanningJobService {
 
     private record MapRoute(long vehicleId, List<MapPoint> stops, List<List<List<BigDecimal>>> segments) {}
 
-    public PlanningJobService(TaskMapper taskMapper, VehicleMapper vehicleMapper, UserMapper userMapper, CurrentAccount currentAccount, WarehouseMapper warehouseMapper, PlanningJobMapper planningJobMapper, ObjectMapper objectMapper, MessageSource messageSource, DispatchBatchMapper dispatchBatchMapper, RouteMapper routeMapper, PlatformTransactionManager transactionManager, OperationLogMapper operationLogMapper) {
+    public PlanningJobService(AmapClient amapClient, TaskMapper taskMapper, VehicleMapper vehicleMapper, UserMapper userMapper, CurrentAccount currentAccount, WarehouseMapper warehouseMapper, PlanningJobMapper planningJobMapper, ObjectMapper objectMapper, MessageSource messageSource, DispatchBatchMapper dispatchBatchMapper, RouteMapper routeMapper, PlatformTransactionManager transactionManager, OperationLogMapper operationLogMapper) {
+        this.amapClient = amapClient;
         this.taskMapper = taskMapper;
         this.vehicleMapper = vehicleMapper;
         this.userMapper = userMapper;
@@ -114,15 +107,6 @@ public class PlanningJobService {
         this.adoptionTransaction = new TransactionTemplate(transactionManager);
         this.operationLogMapper = operationLogMapper;
         this.adoptionTransaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
-
-        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
-        requestFactory.setConnectTimeout(3_000);
-        requestFactory.setReadTimeout(5_000);
-
-        this.amapClient = RestClient.builder()
-                .baseUrl("https://restapi.amap.com")
-                .requestFactory(requestFactory)
-                .build();
     }
 
     private void validateSelections(PlanningSubmitRequest request) {
@@ -409,7 +393,7 @@ public class PlanningJobService {
     }
     
     @Transactional(readOnly = true)
-    public PageResponse<PlanningJobListItem> getJobPage(Long warehouseId, int page, int size) {
+    public PageResponse<PlanningJobResponse> getJobPage(Long warehouseId, int page, int size) {
         if (page < 1) {
             throw new BusinessException(ErrorCode.PAGE_NUMBER_INVALID);
         }
@@ -424,9 +408,9 @@ public class PlanningJobService {
 
         String failureMessage = messageSource.getMessage("PROCESSING_FAILED", null, LocaleContextHolder.getLocale());
 
-        List<PlanningJobListItem> records = planningJobMapper.selectPage(queryWarehouseId, offset, size)
+        List<PlanningJobResponse> records = planningJobMapper.selectPage(queryWarehouseId, offset, size)
                 .stream()
-                .map(job -> PlanningJobListItem.from(
+                .map(job -> PlanningJobResponse.from(
                         job,
                         "failed".equals(job.getStatus()) ? failureMessage : null
                 )).toList();
@@ -446,6 +430,36 @@ public class PlanningJobService {
 
         TaskService.resolveTaskWarehouseId(currentAccount.getLoginUser(), job.getWarehouseId());
         return job;
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void deleteJob(long jobId) {
+        PlanningJob selectedJob = requireAccessibleJob(jobId);
+        Long warehouseId = selectedJob.getWarehouseId();
+
+        Warehouse warehouse = warehouseMapper.getWarehouseByIdForUpdate(warehouseId);
+        if (warehouse == null) {
+            throw new BusinessException(ErrorCode.WAREHOUSE_NOT_FOUND);
+        }
+
+        PlanningJob job = planningJobMapper.findJobByIdForUpdate(jobId);
+        if (job == null) {
+            throw new BusinessException(ErrorCode.PLANNING_JOB_NOT_FOUND);
+        }
+
+        if (!Objects.equals(warehouseId, job.getWarehouseId())) {
+            throw new BusinessException(ErrorCode.DATA_VERSION_CONFLICT);
+        }
+
+        planningJobMapper.deleteResultByJobId(jobId);
+
+        if (planningJobMapper.deleteById(jobId) != 1) {
+            throw new IllegalStateException("Planning job delete failed");
+        }
+
+        if (operationLogMapper.insertPlanningJobDelete(currentAccount.getLoginUser().getId(), job) != 1) {
+            throw new IllegalStateException("Planning job deletion log insert failed");
+        }
     }
 
     @Transactional(readOnly = true)
@@ -555,6 +569,9 @@ public class PlanningJobService {
             throw new BusinessException(ErrorCode.PLANNING_RESULT_NOT_READY);
         }
 
+        String savedMap = planningJobMapper.findMapSnapshot(jobId);
+        if (savedMap != null) return objectMapper.readTree(savedMap);
+
         String snapshot = planningJobMapper.findResultSnapshot(jobId);
         if (snapshot == null) {
             throw new IllegalStateException("Succeeded planning job has no result");
@@ -574,7 +591,17 @@ public class PlanningJobService {
         mapData.put("jobId", jobId);
         mapData.put("source", result.source());
         mapData.set("routes", objectMapper.valueToTree(routes));
-        return mapData;
+
+        int savedRows = planningJobMapper.saveMapSnapshotIfAbsent(jobId, objectMapper.writeValueAsString(mapData));
+
+        if (savedRows == 1) return mapData;
+
+        String existingMap = planningJobMapper.findMapSnapshot(jobId);
+        if (existingMap == null) {
+            throw new BusinessException(ErrorCode.PLANNING_JOB_NOT_FOUND);
+        }
+
+        return objectMapper.readTree(existingMap);
     }
 
     private List<MapPoint> routeMapPoints(PlanningInputSnapshot input, FixedMatrixPlanningSolver.Route route) {
@@ -657,28 +684,16 @@ public class PlanningJobService {
 
         if (origin.equals(destination)) return List.of();
 
-        if (amapKey.isBlank()) {
-            throw new BusinessException(ErrorCode.PLANNING_ROAD_DATA_UNAVAILABLE);
-        }
+        String response = amapClient.get("/v5/direction/driving", Map.of(
+                "origin", origin,
+                "destination", destination,
+                "strategy", "0",
+                "show_fields", "polyline"
+        ));
 
         try {
-            String response = amapClient.get()
-                    .uri(uri -> uri.path("/v5/direction/driving")
-                            .queryParam("origin", origin)
-                            .queryParam("destination", destination)
-                            .queryParam("strategy", 0)
-                            .queryParam("show_fields", "polyline")
-                            .queryParam("key", amapKey)
-                            .build())
-                    .retrieve()
-                    .body(String.class);
-
-            if (response == null || response.isBlank()) {
-                throw new BusinessException(ErrorCode.PLANNING_ROAD_DATA_UNAVAILABLE);
-            }
-
             return parseRoadPolyline(objectMapper.readTree(response));
-        } catch (RestClientException | JacksonException e) {
+        } catch (JacksonException e) {
             throw new BusinessException(ErrorCode.PLANNING_ROAD_DATA_UNAVAILABLE);
         }
     }
@@ -765,7 +780,7 @@ public class PlanningJobService {
             throw new BusinessException(ErrorCode.PLANNING_DEPARTURE_TIME_INVALID);
         }
 
-        Map<Long, String> mapSnapshots = prepareAdoptionMaps(input, result);
+        Map<Long, String> mapSnapshots = prepareAdoptionMaps(jobId, input, result);
 
         return adoptionTransaction.execute(status -> adoptInTransaction(jobId, mapSnapshots));
     }
@@ -1228,14 +1243,32 @@ public class PlanningJobService {
     }
 
     // 准备地图快照
-    private Map<Long, String> prepareAdoptionMaps(PlanningInputSnapshot input, FixedMatrixPlanningSolver.Result result) {
+    private Map<Long, String> prepareAdoptionMaps(
+            long jobId,
+            PlanningInputSnapshot input,
+            FixedMatrixPlanningSolver.Result result
+    ) {
+        Map<Long, MapRoute> savedRoutes = new HashMap<>();
+
+        if ("amap_driving".equals(result.source())) {
+            JsonNode mapData = getJobMapData(jobId);
+
+            for (JsonNode routeNode : mapData.path("routes")) {
+                MapRoute mapRoute = objectMapper.treeToValue(routeNode, MapRoute.class);
+                savedRoutes.put(mapRoute.vehicleId(), mapRoute);
+            }
+        }
+
         Map<Long, String> snapshotsByVehicle = new HashMap<>();
 
         for (var route : result.routes()) {
             MapRoute mapRoute;
 
             if ("amap_driving".equals(result.source())) {
-                mapRoute = buildMapRoute(input, route);
+                mapRoute = savedRoutes.get(route.vehicleId());
+                if (mapRoute == null) {
+                    throw new BusinessException(ErrorCode.PLANNING_RESULT_INVALID);
+                }
             } else {
                 mapRoute = new MapRoute(
                         route.vehicleId(),

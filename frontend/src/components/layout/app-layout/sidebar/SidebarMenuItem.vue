@@ -34,7 +34,7 @@ const isPanelOpen = computed(() => props.showContent && props.isOpen)
 </script>
 
 <template>
-  <UiSidebarMenuItem>
+  <UiSidebarMenuItem :class="nav.separatorAfter ? 'mb-3' : undefined">
     <Collapsible v-if="hasSubItems" :open="isPanelOpen" @update:open="emit('toggle')">
       <CollapsibleTrigger
         :class="
@@ -92,5 +92,9 @@ const isPanelOpen = computed(() => props.showContent && props.isOpen)
       </span>
       <span v-if="showContent" class="menu-item-text">{{ t(nav.name) }}</span>
     </RouterLink>
+    <hr
+      v-if="nav.separatorAfter"
+      class="mx-auto mt-3 h-px w-2/3 border-0 bg-gray-200 dark:bg-gray-800"
+    />
   </UiSidebarMenuItem>
 </template>

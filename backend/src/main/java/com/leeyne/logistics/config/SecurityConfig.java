@@ -102,9 +102,9 @@ public class SecurityConfig {
 
             authorize.requestMatchers(HttpMethod.POST, "/planning-jobs/{jobId}/adopt", "/tasks", "/tasks/import/preview", "/tasks/import/confirm", "/planning-jobs").hasAnyAuthority("system_admin", "warehouse_admin", "dispatcher");
             authorize.requestMatchers(HttpMethod.PUT, "/tasks/{id}").hasAnyAuthority("system_admin", "warehouse_admin", "dispatcher");
-            authorize.requestMatchers(HttpMethod.GET, "/planning-jobs/{jobId}/map-data", "/planning-jobs/{jobId}/result","/planning-jobs", "/tasks", "/tasks/store-options", "/tasks/{id}", "/tasks/import/template").hasAnyAuthority("system_admin", "warehouse_admin", "dispatcher");
+            authorize.requestMatchers(HttpMethod.GET, "/dispatch-batches/{batchId}/map-data", "/dispatch-batches/{batchId}", "/dispatch-batches", "/planning-jobs/{jobId}/map-data", "/planning-jobs/{jobId}/result","/planning-jobs", "/tasks", "/tasks/store-options", "/tasks/{id}", "/tasks/import/template").hasAnyAuthority("system_admin", "warehouse_admin", "dispatcher");
             authorize.requestMatchers(HttpMethod.PATCH, "/tasks/{id}/ready", "/tasks/{id}/cancel").hasAnyAuthority("system_admin", "warehouse_admin", "dispatcher");
-            authorize.requestMatchers(HttpMethod.DELETE, "/tasks/{id}").hasAnyAuthority("system_admin", "warehouse_admin", "dispatcher");
+            authorize.requestMatchers(HttpMethod.DELETE, "/tasks/{id}", "/planning-jobs/{jobId}").hasAnyAuthority("system_admin", "warehouse_admin", "dispatcher");
 
 
             authorize.anyRequest().denyAll();

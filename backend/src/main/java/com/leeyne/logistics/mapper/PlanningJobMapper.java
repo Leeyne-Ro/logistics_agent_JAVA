@@ -154,4 +154,31 @@ public interface PlanningJobMapper {
         where job_id = #{jobId} and adopted_batch_id is null
         """)
     int markAdopted(@Param("jobId") long jobId, @Param("batchId") long batchId);
+
+    @Select("""
+        select map_snapshot
+        from planning_job_results
+        where job_id = #{jobId}
+        """)
+    String findMapSnapshot(@Param("jobId") long jobId);
+
+    @Update("""
+        update planning_job_results
+        set map_snapshot = #{mapSnapshot}
+        where job_id = #{jobId}
+          and map_snapshot is null
+        """)
+    int saveMapSnapshotIfAbsent(@Param("jobId") long jobId, @Param("mapSnapshot") String mapSnapshot);
+
+    @Delete("""
+        delete from planning_job_results
+        where job_id = #{jobId}
+        """)
+    int deleteResultByJobId(@Param("jobId") long jobId);
+
+    @Delete("""
+        delete from planning_jobs
+        where id = #{jobId}
+        """)
+    int deleteById(@Param("jobId") long jobId);
 }

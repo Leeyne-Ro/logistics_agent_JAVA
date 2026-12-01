@@ -2,7 +2,12 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { errorMessage } from '@/api/client'
-import { adoptPlanningJob, getPlanningJobResult, type PlanningResult } from '@/api/planningJobs'
+import {
+  adoptAndRemovePlanningJob,
+  deletePlanningJob,
+  getPlanningJobResult,
+  type PlanningResult,
+} from '@/api/planningJobs'
 import { currentUser } from '@/api/session'
 import ComponentCard from '@/components/common/ComponentCard.vue'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
@@ -22,12 +27,15 @@ import {
 } from '@/components/ui/dialog'
 import { locale, t } from '@/i18n'
 import { ArrowLeftIcon } from '@/icons/layout'
+import { batchListQuery } from '@/utils/batchNavigation'
+import { showNotice } from '@/composables/useNotices'
 
 const route = useRoute()
 const router = useRouter()
 const result = ref<PlanningResult | null>(null)
 const loadError = ref('')
 const loading = ref(false)
+const deleting = ref(false)
 const refresh = ref(0)
 const jobId = computed(() => Number(route.params.jobId))
 const unassignedTasks = computed(() => result.value?.unassignedTasks ?? [])
@@ -37,6 +45,7 @@ const assignedCount = computed(
 const canAdopt = computed(
   () =>
     !loading.value &&
+    !deleting.value &&
     !loadError.value &&
     result.value &&
     result.value.status !== 'failed' &&
@@ -45,8 +54,51 @@ const canAdopt = computed(
 )
 const confirmOpen = ref(false)
 const adopting = ref(false)
-const adoptError = ref('')
+const actionError = ref('')
 let adoptionRequest: AbortController | undefined
+let deletionRequest: AbortController | undefined
+const deleteConfirmOpen = ref(false)
+const canDelete = computed(
+  () => !!result.value && !loading.value && !adopting.value && !deleting.value,
+)
+const deleteDialogOpen = computed({
+  get: () => deleteConfirmOpen.value,
+  set: (open: boolean) => {
+    if (!deleting.value) deleteConfirmOpen.value = open
+  },
+})
+
+function openDeleteConfirmation() {
+  if (!canDelete.value) return
+  actionError.value = ''
+  deleteConfirmOpen.value = true
+}
+
+async function removePlanning() {
+  if (!canDelete.value) return
+  const id = jobId.value
+  const controller = new AbortController()
+  deletionRequest = controller
+  deleting.value = true
+  actionError.value = ''
+  try {
+    await deletePlanningJob(id, controller.signal)
+    if (controller.signal.aborted || id !== jobId.value) return
+    deleteConfirmOpen.value = false
+    await router.replace({
+      name: 'Batches',
+      query: { ...batchListQuery(route.query), records: '1' },
+    })
+    showNotice({ message: t('规划已删除。'), variant: 'success' })
+  } catch (error) {
+    if (!controller.signal.aborted) {
+      deleteConfirmOpen.value = false
+      actionError.value = errorMessage(error, t('删除规划失败，请重试。'))
+    }
+  } finally {
+    if (deletionRequest === controller) deleting.value = false
+  }
+}
 const dialogOpen = computed({
   get: () => confirmOpen.value,
   set: (open: boolean) => {
@@ -55,7 +107,7 @@ const dialogOpen = computed({
 })
 
 function openConfirmation() {
-  adoptError.value = ''
+  actionError.value = ''
   confirmOpen.value = true
 }
 
@@ -65,17 +117,31 @@ async function adopt() {
   const controller = new AbortController()
   adoptionRequest = controller
   adopting.value = true
-  adoptError.value = ''
+  actionError.value = ''
+  let adoptionSucceeded = false
   try {
-    const adopted = await adoptPlanningJob(id, controller.signal)
+    const adopted = await adoptAndRemovePlanningJob(id, controller.signal)
     if (controller.signal.aborted || id !== jobId.value) return
+    adoptionSucceeded = true
     if (result.value) result.value.adoptedBatchId = adopted.batchId
     confirmOpen.value = false
-    await router.push({ name: 'BatchDetail', params: { batchId: adopted.batchId } })
+    await router.replace({
+      name: 'BatchDetail',
+      params: { batchId: adopted.batchId },
+      query: batchListQuery(route.query),
+    })
+    if (adopted.removalError !== null) {
+      showNotice({
+        message: t`采用成功，但规划记录未移除：${errorMessage(adopted.removalError, t('删除规划失败，请重试。'))}`,
+        variant: 'warning',
+      })
+    }
   } catch (error) {
     if (!controller.signal.aborted) {
       confirmOpen.value = false
-      adoptError.value = errorMessage(error, t('采用失败，请重试。'))
+      actionError.value = adoptionSucceeded
+        ? t('采用成功，但无法打开配送批次详情。')
+        : errorMessage(error, t('采用失败，请重试。'))
     }
   } finally {
     if (adoptionRequest === controller) adopting.value = false
@@ -84,9 +150,12 @@ async function adopt() {
 
 watch(jobId, () => {
   adoptionRequest?.abort()
+  deletionRequest?.abort()
+  deleting.value = false
+  deleteConfirmOpen.value = false
   adopting.value = false
   confirmOpen.value = false
-  adoptError.value = ''
+  actionError.value = ''
 })
 watch(
   [jobId, locale, refresh],
@@ -110,7 +179,10 @@ watch(
   },
   { immediate: true },
 )
-onUnmounted(() => adoptionRequest?.abort())
+onUnmounted(() => {
+  adoptionRequest?.abort()
+  deletionRequest?.abort()
+})
 </script>
 
 <template>
@@ -119,7 +191,7 @@ onUnmounted(() => adoptionRequest?.abort())
       <template #title-start>
         <Button as-child variant="ghost" size="icon-sm">
           <RouterLink
-            :to="{ name: 'Batches', query: { records: '1' } }"
+            :to="{ name: 'Batches', query: { ...batchListQuery(route.query), records: '1' } }"
             :aria-label="t('返回规划记录')"
           >
             <ArrowLeftIcon aria-hidden="true" class="rtl:rotate-180" />
@@ -129,9 +201,9 @@ onUnmounted(() => adoptionRequest?.abort())
     </PageBreadcrumb>
     <div class="space-y-6">
       <FeedbackNotice
-        v-if="loadError || adoptError"
+        v-if="loadError || actionError"
         variant="destructive"
-        :message="loadError || adoptError"
+        :message="loadError || actionError"
       />
       <p v-if="loading" role="status" class="text-sm text-gray-500 dark:text-gray-400">
         {{ t('正在加载…') }}
@@ -163,13 +235,20 @@ onUnmounted(() => adoptionRequest?.abort())
               <Badge color="success">{{ t('已采用') }}</Badge>
               <Button as-child variant="outline">
                 <RouterLink
-                  :to="{ name: 'BatchDetail', params: { batchId: result.adoptedBatchId } }"
+                  :to="{
+                    name: 'BatchDetail',
+                    params: { batchId: result.adoptedBatchId },
+                    query: batchListQuery(route.query),
+                  }"
                   >{{ t('查看配送批次') }}</RouterLink
                 >
               </Button>
             </template>
             <Button v-else :disabled="!canAdopt || adopting" @click="openConfirmation">
               {{ adopting ? t('正在采用…') : t('确认采用') }}
+            </Button>
+            <Button variant="destructive" :disabled="!canDelete" @click="openDeleteConfirmation">
+              {{ deleting ? t('正在删除…') : t('删除规划') }}
             </Button>
           </div>
         </template>
@@ -181,10 +260,11 @@ onUnmounted(() => adoptionRequest?.abort())
         <TaskTable
           :tasks="unassignedTasks"
           :show-warehouse="currentUser?.role === 'system_admin'"
+          truncate-content
         >
           <template #reason="{ task }">
             <span
-              class="block min-w-48 max-w-sm truncate"
+              class="block max-w-full truncate"
               :title="result.unassignedReasons?.[String(task.id)] || t('本次搜索未安排')"
               >{{ result.unassignedReasons?.[String(task.id)] || t('本次搜索未安排') }}</span
             >
@@ -207,7 +287,7 @@ onUnmounted(() => adoptionRequest?.abort())
       >
         <DialogHeader>
           <DialogTitle>{{ t('确认采用') }}</DialogTitle>
-          <DialogDescription>{{ t('采用后生成配送批次。') }}</DialogDescription>
+          <DialogDescription class="sr-only">{{ t('规划结果') }}</DialogDescription>
         </DialogHeader>
         <dl class="grid grid-cols-3 gap-3 text-center text-sm">
           <div
@@ -231,6 +311,26 @@ onUnmounted(() => adoptionRequest?.abort())
           }}</Button>
           <Button :disabled="adopting || !canAdopt" @click="adopt">{{
             adopting ? t('正在采用…') : t('确认采用')
+          }}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+    <Dialog v-model:open="deleteDialogOpen">
+      <DialogContent
+        :show-close-button="!deleting"
+        @escape-key-down="deleting && $event.preventDefault()"
+        @interact-outside="deleting && $event.preventDefault()"
+      >
+        <DialogHeader>
+          <DialogTitle>{{ t('删除规划') }}</DialogTitle>
+          <DialogDescription>{{ t`确认永久删除规划记录 #${jobId}？` }}</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="outline" :disabled="deleting" @click="deleteConfirmOpen = false">{{
+            t('取消')
+          }}</Button>
+          <Button variant="destructive" :disabled="!canDelete" @click="removePlanning">{{
+            deleting ? t('正在删除…') : t('确认删除')
           }}</Button>
         </DialogFooter>
       </DialogContent>

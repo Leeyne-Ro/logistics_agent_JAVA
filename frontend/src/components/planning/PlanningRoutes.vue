@@ -5,14 +5,6 @@ import EmptyTableRow from '@/components/common/EmptyTableRow.vue'
 import FeedbackNotice from '@/components/common/FeedbackNotice.vue'
 import ComponentCard from '@/components/common/ComponentCard.vue'
 import PlanningRouteMap from './PlanningRouteMap.vue'
-import { Field, FieldLabel } from '@/components/ui/field'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import {
   listTableClasses,
   Table,
@@ -52,11 +44,6 @@ const detailOpen = computed({
     if (!open) detailVehicle.value = null
   },
 })
-const visibleRoutes = computed(() =>
-  props.routes.filter(
-    (route) => selectedVehicle.value === 'all' || String(route.vehicleId) === selectedVehicle.value,
-  ),
-)
 const taskLabels = computed(() =>
   Object.fromEntries(
     props.routes.flatMap((route) =>
@@ -85,25 +72,6 @@ watch(
     <template v-if="$slots['header-actions']" #header-actions
       ><slot name="header-actions"
     /></template>
-    <Field v-if="routes.length > 1" class="max-w-xs">
-      <FieldLabel for="route-vehicle">{{ t('车辆') }}</FieldLabel>
-      <Select v-model="selectedVehicle">
-        <SelectTrigger id="route-vehicle"
-          ><SelectValue>{{
-            selectedVehicle === 'all'
-              ? t('全部车辆')
-              : routes.find((item) => String(item.vehicleId) === selectedVehicle)
-                  ?.vehiclePlateNumber || '—'
-          }}</SelectValue></SelectTrigger
-        >
-        <SelectContent>
-          <SelectItem value="all">{{ t('全部车辆') }}</SelectItem>
-          <SelectItem v-for="item in routes" :key="item.vehicleId" :value="String(item.vehicleId)">
-            {{ item.vehiclePlateNumber || '—' }}
-          </SelectItem>
-        </SelectContent>
-      </Select>
-    </Field>
     <div class="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_17rem]">
       <div class="min-w-0 space-y-2">
         <PlanningRouteMap
@@ -120,32 +88,55 @@ watch(
         />
       </div>
       <div class="min-w-0">
-        <p v-if="!visibleRoutes.length" class="text-sm text-gray-500 dark:text-gray-400">
+        <Button
+          variant="outline"
+          size="lg"
+          class="mb-3 h-12 w-full bg-gray-100 text-base font-semibold text-gray-700 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+          :class="selectedVehicle === 'all' ? 'border-gray-400 dark:border-gray-500' : undefined"
+          :disabled="!routes.length"
+          :aria-pressed="selectedVehicle === 'all'"
+          @click="selectedVehicle = 'all'"
+        >
+          Select All
+        </Button>
+        <p v-if="!routes.length" class="text-sm text-gray-500 dark:text-gray-400">
           {{ t('暂无数据') }}
         </p>
         <ol v-else class="divide-y divide-gray-100 dark:divide-gray-800">
           <li
-            v-for="item in visibleRoutes"
+            v-for="(item, index) in routes"
             :key="item.vehicleId"
-            class="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
+            class="flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-3"
+            :class="
+              selectedVehicle === String(item.vehicleId)
+                ? 'bg-brand-50 dark:bg-brand-500/10'
+                : 'hover:bg-gray-50 dark:hover:bg-white/5'
+            "
+            @click="selectedVehicle = String(item.vehicleId)"
           >
-            <div class="min-w-0 flex-1 space-y-1">
-              <p
-                class="truncate text-sm font-medium text-gray-800 dark:text-white/90"
-                :title="`${routes.indexOf(item) + 1}. ${item.vehiclePlateNumber || '—'} - ${item.driverName || '—'}`"
-              >
-                {{ routes.indexOf(item) + 1 }}. {{ item.vehiclePlateNumber || '—' }} -
-                {{ item.driverName || '—' }}
-              </p>
-              <p class="text-xs tabular-nums text-gray-500 dark:text-gray-400">
-                {{ t`${(item.distanceMeters / 1000).toFixed(2)} 公里` }}
-              </p>
-            </div>
+            <Button
+              variant="ghost"
+              :aria-pressed="selectedVehicle === String(item.vehicleId)"
+              class="h-auto min-w-0 flex-1 justify-start rounded-none px-0 py-0 text-start hover:bg-transparent dark:hover:bg-transparent"
+            >
+              <span class="min-w-0 flex-1 space-y-1">
+                <span
+                  class="block truncate text-sm font-medium text-gray-800 dark:text-white/90"
+                  :title="`${index + 1}. ${item.vehiclePlateNumber || '—'} - ${item.driverName || '—'}`"
+                >
+                  {{ index + 1 }}. {{ item.vehiclePlateNumber || '—' }} -
+                  {{ item.driverName || '—' }}
+                </span>
+                <span class="block text-xs tabular-nums text-gray-500 dark:text-gray-400">
+                  {{ t`${(item.distanceMeters / 1000).toFixed(2)} 公里` }}
+                </span>
+              </span>
+            </Button>
             <Button
               variant="outline"
-              size="sm"
-              class="shrink-0"
-              @click="detailVehicle = item.vehicleId"
+              size="xs"
+              class="h-7 shrink-0 px-2.5 text-xs"
+              @click.stop="detailVehicle = item.vehicleId"
               >{{ t('详情') }}</Button
             >
           </li>

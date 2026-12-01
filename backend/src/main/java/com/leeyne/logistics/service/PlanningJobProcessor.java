@@ -10,12 +10,9 @@ import com.leeyne.logistics.service.PlanningJobService.PlanningInputSnapshot;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientException;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -27,8 +24,6 @@ import java.util.List;
 
 @Service
 public class PlanningJobProcessor {
-    @Value("${app.planning.amap.key:}")
-    private String amapKey;
     @Value("${app.planning.amap.enabled:false}")
     private boolean amapEnabled;
 
@@ -37,6 +32,7 @@ public class PlanningJobProcessor {
     private static final int TRAVEL_SECONDS = 600;      // 模拟路程时间
     private static final int AMAP_MAX_ORIGINS_PER_REQUEST = 100;
 
+    private final AmapClient amapClient;
     private final PlanningJobMapper planningJobMapper;
     private final ObjectMapper objectMapper;
     private final TransactionTemplate transaction;
@@ -44,7 +40,8 @@ public class PlanningJobProcessor {
 
     private record RoadLeg(long distanceMeters, long travelSeconds) {}
 
-    public PlanningJobProcessor(PlanningJobMapper planningJobMapper, ObjectMapper objectMapper, PlatformTransactionManager transactionManager) {
+    public PlanningJobProcessor(AmapClient amapClient, PlanningJobMapper planningJobMapper, ObjectMapper objectMapper, PlatformTransactionManager transactionManager) {
+        this.amapClient = amapClient;
         this.planningJobMapper = planningJobMapper;
         this.objectMapper = objectMapper;
         this.transaction = new TransactionTemplate(transactionManager);
@@ -127,32 +124,11 @@ public class PlanningJobProcessor {
     }
 
     private String fetchDrivingLegs(List<String> origins, String destination) {
-        if (amapKey.isBlank()) {
-            throw new BusinessException(ErrorCode.PLANNING_ROAD_DATA_UNAVAILABLE);
-        }
-
-        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
-        requestFactory.setConnectTimeout(3_000);
-        requestFactory.setReadTimeout(5_000);
-
-        RestClient client = RestClient.builder()
-                .baseUrl("https://restapi.amap.com")
-                .requestFactory(requestFactory)
-                .build();
-
-        try {
-            return client.get()
-                    .uri(uri -> uri.path("/v3/distance")
-                            .queryParam("origins", String.join("|", origins))
-                            .queryParam("destination", destination)
-                            .queryParam("type", 1)
-                            .queryParam("key", amapKey)
-                            .build())
-                    .retrieve()
-                    .body(String.class);
-        } catch (RestClientException e) {
-            throw new BusinessException(ErrorCode.PLANNING_ROAD_DATA_UNAVAILABLE);
-        }
+        return amapClient.get("/v3/distance", java.util.Map.of(
+                "origins", String.join("|", origins),
+                "destination", destination,
+                "type", "1"
+        ));
     }
 
     private RoadLeg[] parseDrivingLegs(String res, int originCount) {

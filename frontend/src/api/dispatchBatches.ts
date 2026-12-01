@@ -1,5 +1,5 @@
 import { sessionRequest } from './session'
-import type { PlanningRoute, RouteMapData } from './planningJobs'
+import type { PlanningRoute, RouteMapData, RouteStatus } from './planningJobs'
 import type { DeliveryTask } from './tasks'
 
 export const batchStatuses = {
@@ -34,6 +34,7 @@ export interface BatchQuery {
 // Snapshot fields are decoded JSON objects in the read API, never live resource lookups.
 export interface BatchRoute {
   id: number
+  status: RouteStatus
   vehicleId: number
   driverId: number
   plannedReturnAt: string
@@ -67,6 +68,7 @@ export function listDispatchBatches(query: BatchQuery, signal: AbortSignal) {
   return sessionRequest<{
     records: DispatchBatch[]
     page: number
+    size: number
     total: number
     totalPages: number
   }>(`/dispatch-batches?${params}`, { signal })
@@ -82,6 +84,7 @@ export function getDispatchBatchMapData(batchId: number, signal: AbortSignal) {
 
 export function batchRouteForDisplay(route: BatchRoute): PlanningRoute {
   return {
+    status: route.status,
     vehicleId: route.vehicleId,
     vehiclePlateNumber: route.resourceSnapshot.vehicle.plateNumber,
     driverId: route.driverId,

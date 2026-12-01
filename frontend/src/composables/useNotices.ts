@@ -19,3 +19,9 @@ export function addNotice(message: NoticeMessage) {
 export function removeNotice(id: number) {
   activeNotices.value = activeNotices.value.filter((notice) => notice.id !== id)
 }
+
+// Navigation success messages survive the originating page being unmounted.
+export function showNotice(message: NoticeMessage) {
+  const id = addNotice(message)
+  setTimeout(() => removeNotice(id), 3000)
+}

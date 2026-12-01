@@ -20,6 +20,24 @@ public class DispatchBatch {
     private Integer version;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
+    private String warehouseName;
+    private String adoptedByName;
+
+    public String getWarehouseName() {
+        return warehouseName;
+    }
+
+    public void setWarehouseName(String warehouseName) {
+        this.warehouseName = warehouseName;
+    }
+
+    public String getAdoptedByName() {
+        return adoptedByName;
+    }
+
+    public void setAdoptedByName(String adoptedByName) {
+        this.adoptedByName = adoptedByName;
+    }
 
     public Long getId() {
         return id;

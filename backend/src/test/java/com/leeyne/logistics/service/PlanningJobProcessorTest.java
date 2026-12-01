@@ -16,7 +16,7 @@ import static org.mockito.Mockito.mock;
 class PlanningJobProcessorTest {
     private final ObjectMapper json = new ObjectMapper();
     private final PlanningJobProcessor processor = new PlanningJobProcessor(
-            mock(PlanningJobMapper.class), json, mock(PlatformTransactionManager.class)
+            mock(AmapClient.class), mock(PlanningJobMapper.class), json, mock(PlatformTransactionManager.class)
     );
 
     @Test

@@ -1,7 +1,15 @@
 import { sessionRequest } from './session'
+import { ApiError } from './client'
 import type { DeliveryTask } from './tasks'
 
 export type PlanningStatus = 'queued' | 'running' | 'succeeded' | 'failed'
+
+export const routeStatuses = {
+  assigned: { label: '已分配', color: 'primary' },
+  delivering: { label: '配送中', color: 'info' },
+  completed: { label: '已完成', color: 'success' },
+} as const
+export type RouteStatus = keyof typeof routeStatuses
 
 export interface PlanningVehicleSelection {
   vehicleId: number
@@ -44,6 +52,7 @@ export interface PlanningStop {
 }
 
 export interface PlanningRoute {
+  status?: RouteStatus
   vehicleId: number
   vehiclePlateNumber?: string | null
   driverId: number
@@ -105,4 +114,23 @@ export function adoptPlanningJob(jobId: number, signal: AbortSignal) {
     status: string
     adoptedAt: string
   }>(`/planning-jobs/${jobId}/adopt`, { method: 'POST', signal })
+}
+
+export function deletePlanningJob(jobId: number, signal: AbortSignal) {
+  return sessionRequest<void>(`/planning-jobs/${jobId}`, { method: 'DELETE', signal })
+}
+
+export async function adoptAndRemovePlanningJob(jobId: number, signal: AbortSignal) {
+  const adopted = await adoptPlanningJob(jobId, signal)
+  signal.throwIfAborted()
+  try {
+    await deletePlanningJob(jobId, signal)
+  } catch (error) {
+    if (signal.aborted) throw error
+    // Another request may already have removed the same source record.
+    if (!(error instanceof ApiError && error.code === 'PLANNING_JOB_NOT_FOUND')) {
+      return { ...adopted, removalError: error }
+    }
+  }
+  return { ...adopted, removalError: null }
 }

@@ -3,7 +3,7 @@ package com.leeyne.logistics.controller;
 import com.leeyne.logistics.dto.common.PageResponse;
 import com.leeyne.logistics.dto.request.PlanningSubmitRequest;
 import com.leeyne.logistics.dto.response.PlanningAdoptResponse;
-import com.leeyne.logistics.dto.response.PlanningJobListItem;
+import com.leeyne.logistics.dto.response.PlanningJobResponse;
 import com.leeyne.logistics.dto.response.PlanningSubmitResponse;
 import com.leeyne.logistics.service.PlanningJobService;
 import jakarta.validation.Valid;
@@ -27,7 +27,7 @@ public class PlanningJobController {
     }
 
     @GetMapping("/planning-jobs")
-    public PageResponse<PlanningJobListItem> getJobPage(
+    public PageResponse<PlanningJobResponse> getJobPage(
             @RequestParam(name = "warehouseId", required = false) Long warehouseId,
             @RequestParam(name = "page", defaultValue = "1") int page,
             @RequestParam(name = "size", defaultValue = "15") int size
@@ -50,5 +50,10 @@ public class PlanningJobController {
         return planningJobService.adopt(jobId);
     }
 
+    @DeleteMapping("/planning-jobs/{jobId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteJob(@PathVariable("jobId") long jobId) {
+        planningJobService.deleteJob(jobId);
+    }
 
 }
