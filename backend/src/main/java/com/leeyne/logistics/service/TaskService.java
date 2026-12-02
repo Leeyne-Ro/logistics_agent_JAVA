@@ -147,12 +147,12 @@ public class TaskService {
         Store store = lockEnabledStore(request.storeId());
         lockEnabledWarehouse(warehouseId);
 
-        LocalTime start = request.receiveWindowStart();
-        LocalTime end = request.receiveWindowEnd();
+        LocalTime receiveStart = request.receiveWindowStart();
+        LocalTime receiveEnd = request.receiveWindowEnd();
 
-        if (start == null && end == null) {
-            start = store.getDefaultReceiveStart();
-            end = store.getDefaultReceiveEnd();
+        if (receiveStart == null && receiveEnd == null) {
+            receiveStart = store.getDefaultReceiveStart();
+            receiveEnd = store.getDefaultReceiveEnd();
         }
 
         // 取服务时长
@@ -161,7 +161,7 @@ public class TaskService {
             serviceSeconds = store.getDefaultServiceDurationSeconds();
         }
 
-        ReceiveWindow window = resolveReceiveWindow(request.businessDate(), start, end, serviceSeconds);
+        ReceiveWindow receiveWindow = resolveReceiveWindow(request.businessDate(), receiveStart, receiveEnd, serviceSeconds);
 
         String externalTaskNo = request.externalTaskNo();
         if (externalTaskNo != null) {
@@ -185,8 +185,8 @@ public class TaskService {
 
         task.setWeightKg(request.weightKg());
         task.setVolumeM3(request.volumeM3());
-        task.setReceiveWindowStart(window.startUtc());
-        task.setReceiveWindowEnd(window.endUtc());
+        task.setReceiveWindowStart(receiveWindow.startUtc());
+        task.setReceiveWindowEnd(receiveWindow.endUtc());
         task.setServiceDurationSeconds(serviceSeconds);
         task.setRemark(request.remark());
         task.setCreatedBy(loginUser.getId());
@@ -200,11 +200,11 @@ public class TaskService {
             throw new BusinessException(ErrorCode.TASK_EXTERNAL_NO_DUPLICATE, e);
         }
 
-        Task saved = taskMapper.getTaskById(task.getId());
-        if (saved == null) {
+        Task createdTask = taskMapper.getTaskById(task.getId());
+        if (createdTask == null) {
             throw new IllegalStateException("新增配送任务后无法读取记录");
         }
-        return saved;
+        return createdTask;
 
     }
 
@@ -263,29 +263,29 @@ public class TaskService {
         String queryStatus = status == null || status.isBlank() ? null : status.strip();
         long offset = (page - 1L) * size;
 
-        long total = taskMapper.countByCondition(queryWarehouseId, businessDate, queryStatus);
-        List<TaskResponse> records = taskMapper.selectPage(
+        long totalTasks = taskMapper.countByCondition(queryWarehouseId, businessDate, queryStatus);
+        List<TaskResponse> taskRecords = taskMapper.selectPage(
                 queryWarehouseId, businessDate, queryStatus, offset, size
         ).stream().map(TaskResponse::from).toList();
 
-        long totalPages = (long) Math.ceilDiv(total, size);
-        return new PageResponse<>(records, total, page, size, totalPages);
+        long totalPages = (long) Math.ceilDiv(totalTasks, size);
+        return new PageResponse<>(taskRecords, totalTasks, page, size, totalPages);
     }
 
     @Transactional
     public Task updateTask(Long id, TaskUpdateRequest request) {
-        Task existing = getTask(id);
-        String currentStatus = existing.getStatus();
+        Task existingTask = getTask(id);
+        String currentStatus = existingTask.getStatus();
 
         if (!"pending_ready".equals(currentStatus) && !"ready".equals(currentStatus)) {
             throw new BusinessException(ErrorCode.TASK_NOT_EDITABLE);
         }
 
-        if (!existing.getVersion().equals(request.version())) {
+        if (!existingTask.getVersion().equals(request.version())) {
             throw new BusinessException(ErrorCode.DATA_VERSION_CONFLICT);
         }
 
-        ReceiveWindow window = resolveReceiveWindow(
+        ReceiveWindow receiveWindow = resolveReceiveWindow(
                 request.businessDate(),
                 request.receiveWindowStart(),
                 request.receiveWindowEnd(),
@@ -293,39 +293,39 @@ public class TaskService {
         );
 
         // 先比较，再修改existing，避免覆盖原值。
-        boolean storeChanged = !existing.getStoreId().equals(request.storeId());
+        boolean storeChanged = !existingTask.getStoreId().equals(request.storeId());
         boolean deliveryChanged = storeChanged
-                || !existing.getBusinessDate().equals(request.businessDate())
-                || existing.getWeightKg().compareTo(request.weightKg()) != 0
-                || existing.getVolumeM3().compareTo(request.volumeM3()) != 0
-                || !existing.getReceiveWindowStart().equals(window.startUtc())
-                || !existing.getReceiveWindowEnd().equals(window.endUtc())
-                || !existing.getServiceDurationSeconds().equals(request.serviceDurationSeconds());
+                || !existingTask.getBusinessDate().equals(request.businessDate())
+                || existingTask.getWeightKg().compareTo(request.weightKg()) != 0
+                || existingTask.getVolumeM3().compareTo(request.volumeM3()) != 0
+                || !existingTask.getReceiveWindowStart().equals(receiveWindow.startUtc())
+                || !existingTask.getReceiveWindowEnd().equals(receiveWindow.endUtc())
+                || !existingTask.getServiceDurationSeconds().equals(request.serviceDurationSeconds());
 
-        boolean remarkChanged = !Objects.equals(existing.getRemark(), request.remark());
-        if (!deliveryChanged && !remarkChanged) return existing;
+        boolean remarkChanged = !Objects.equals(existingTask.getRemark(), request.remark());
+        if (!deliveryChanged && !remarkChanged) return existingTask;
 
         if (storeChanged) {
             Store newStore = lockEnabledStore(request.storeId());
-            existing.setStoreId(newStore.getId());
-            existing.setStoreNameSnapshot(newStore.getName());
-            existing.setDeliveryAddress(newStore.getAddress());
-            existing.setLongitude(newStore.getLongitude());
-            existing.setLatitude(newStore.getLatitude());
+            existingTask.setStoreId(newStore.getId());
+            existingTask.setStoreNameSnapshot(newStore.getName());
+            existingTask.setDeliveryAddress(newStore.getAddress());
+            existingTask.setLongitude(newStore.getLongitude());
+            existingTask.setLatitude(newStore.getLatitude());
         }
 
-        existing.setBusinessDate(request.businessDate());
-        existing.setWeightKg(request.weightKg());
-        existing.setVolumeM3(request.volumeM3());
-        existing.setReceiveWindowStart(window.startUtc());
-        existing.setReceiveWindowEnd(window.endUtc());
-        existing.setServiceDurationSeconds(request.serviceDurationSeconds());
-        existing.setRemark(request.remark());
-        existing.setUpdatedBy(currentAccount.getLoginUser().getId());
+        existingTask.setBusinessDate(request.businessDate());
+        existingTask.setWeightKg(request.weightKg());
+        existingTask.setVolumeM3(request.volumeM3());
+        existingTask.setReceiveWindowStart(receiveWindow.startUtc());
+        existingTask.setReceiveWindowEnd(receiveWindow.endUtc());
+        existingTask.setServiceDurationSeconds(request.serviceDurationSeconds());
+        existingTask.setRemark(request.remark());
+        existingTask.setUpdatedBy(currentAccount.getLoginUser().getId());
 
-        if (deliveryChanged) existing.setStatus("pending_ready");
+        if (deliveryChanged) existingTask.setStatus("pending_ready");
 
-        if (taskMapper.updateTask(existing) != 1) {
+        if (taskMapper.updateTask(existingTask) != 1) {
             throw new BusinessException(ErrorCode.DATA_VERSION_CONFLICT);
         }
 
@@ -369,15 +369,15 @@ public class TaskService {
             throw new BusinessException(ErrorCode.TASK_CANNOT_CANCEL);
         }
 
-        long cancelBy = currentAccount.getLoginUser().getId();
+        long cancelledByUserId = currentAccount.getLoginUser().getId();
 
         if (taskMapper.cancelTask(
-                id, request.version(), request.reason().strip(), cancelBy
+                id, request.version(), request.reason().strip(), cancelledByUserId
         ) != 1) {
             throw new BusinessException(ErrorCode.DATA_VERSION_CONFLICT);
         }
 
-        if (operationLogMapper.insertTaskStatusChange(cancelBy, task, "task_cancel", "cancelled") != 1) {
+        if (operationLogMapper.insertTaskStatusChange(cancelledByUserId, task, "task_cancel", "cancelled") != 1) {
             throw new IllegalStateException("写入任务取消日志失败");
         }
 

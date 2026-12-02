@@ -25,12 +25,12 @@ public class PlanningJobClaimService {      // 作业领取
         Long jobId = planningJobMapper.findNextClaimableId();
         if (jobId == null) return Optional.empty();
 
-        String token = UUID.randomUUID().toString();
+        String executionToken = UUID.randomUUID().toString();
 
-        if (planningJobMapper.claim(jobId, token, LEASE_SECONDS) != 1) {
+        if (planningJobMapper.claim(jobId, executionToken, LEASE_SECONDS) != 1) {
             return Optional.empty();        // 没有领取到，下一轮继续检查
         }
 
-        return Optional.of(new ClaimedJob(jobId, token));
+        return Optional.of(new ClaimedJob(jobId, executionToken));
     }
 }

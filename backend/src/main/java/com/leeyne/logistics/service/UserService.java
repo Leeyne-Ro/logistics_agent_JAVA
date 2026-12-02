@@ -59,26 +59,26 @@ public class UserService {
             throw new BusinessException(ErrorCode.USER_ID_INVALID);
         }
 
-        UserQueryResult result = userMapper.getUserDetailById(id);
+        UserQueryResult userDetail = userMapper.getUserDetailById(id);
 
-        if (result == null){
+        if (userDetail == null){
             throw new BusinessException(ErrorCode.USER_NOT_FOUND);
         }
 
         LoginUser loginUser = currentAccount.getLoginUser();
 
         boolean isSystemAdmin = "system_admin".equals(loginUser.getRole());
-        boolean isSelf = Objects.equals(loginUser.getId(), result.getId());
+        boolean isSelf = Objects.equals(loginUser.getId(), userDetail.getId());
 
         boolean isOwnWarehouseAdmin = "warehouse_admin".equals(loginUser.getRole())
                 && loginUser.getWarehouseId() != null
-                && Objects.equals(loginUser.getWarehouseId(), result.getWarehouseId());
+                && Objects.equals(loginUser.getWarehouseId(), userDetail.getWarehouseId());
 
         if (!isSystemAdmin && !isSelf && !isOwnWarehouseAdmin) {
             throw new BusinessException(ErrorCode.ACCESS_DENIED);
         }
 
-        return result;
+        return userDetail;
     }
 
     @Transactional(readOnly = true)
@@ -118,15 +118,15 @@ public class UserService {
 
         long offset = (page - 1L) * size;
 
-        long total = userMapper.countByCondition(searchKeyword, searchRole, enabled, queryWarehouseId);
+        long totalUsers = userMapper.countByCondition(searchKeyword, searchRole, enabled, queryWarehouseId);
         List<UserQueryResult> users = userMapper.selectPage(searchKeyword, searchRole, enabled, queryWarehouseId, offset, size);
 
         // 内部实体转换为响应 DTO
-        List<UserResponse> records = users.stream().map(UserResponse::from).toList();
+        List<UserResponse> userRecords = users.stream().map(UserResponse::from).toList();
 
-        long totalPages = total / size + (total % size == 0 ? 0 : 1);
+        long totalPages = totalUsers / size + (totalUsers % size == 0 ? 0 : 1);
 
-        return new PageResponse<>(records, total, page, size, totalPages);
+        return new PageResponse<>(userRecords, totalUsers, page, size, totalPages);
     }
 
     // 内部校验
@@ -200,9 +200,9 @@ public class UserService {
         user.setWarehouseId(targetWarehouseId);
 
         try {
-            int row = userMapper.insert(user);
+            int insertedRows = userMapper.insert(user);
 
-            if (row != 1) {
+            if (insertedRows != 1) {
                 throw new IllegalStateException("新增用户异常");
             }
         } catch (DuplicateKeyException e) {
@@ -214,11 +214,11 @@ public class UserService {
 
     @Transactional
     public User updateUser(Long id, UserUpdateRequest request) {
-        User existing = getUserById(id);
+        User existingUser = getUserById(id);
 
-        checkUserManagementPermission(existing);
+        checkUserManagementPermission(existingUser);
 
-        return saveUserInfo(existing, request);
+        return saveUserInfo(existingUser, request);
     }
 
     @Transactional
@@ -257,8 +257,8 @@ public class UserService {
         user.setVersion(request.version());
 
         try {
-            int row = userMapper.updateUserInfo(user);
-            if (row != 1) {
+            int updatedRows = userMapper.updateUserInfo(user);
+            if (updatedRows != 1) {
                 throw new BusinessException(ErrorCode.DATA_VERSION_CONFLICT);
             }
         } catch (DuplicateKeyException e) {
@@ -269,14 +269,14 @@ public class UserService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public User updateUserStatus(Long id, UserStatusUpdateRequest request) {
-        User initial = getUserById(id);
+        User selectedUser = getUserById(id);
 
-        checkUserManagementPermission(initial);
+        checkUserManagementPermission(selectedUser);
 
         Warehouse warehouse = null;     // 锁仓库
 
-        if (initial.getWarehouseId() != null) {
-            warehouse = warehouseMapper.getWarehouseByIdForUpdate(initial.getWarehouseId());
+        if (selectedUser.getWarehouseId() != null) {
+            warehouse = warehouseMapper.getWarehouseByIdForUpdate(selectedUser.getWarehouseId());
 
             // 系统管理员跳过
             if (warehouse == null) {
@@ -299,7 +299,7 @@ public class UserService {
 
         // 等待锁期间，用户可能已被修改，检查版本和仓库归属是否发生变化
         if (!user.getVersion().equals(request.version())
-                || !Objects.equals(initial.getWarehouseId(), user.getWarehouseId())) {
+                || !Objects.equals(selectedUser.getWarehouseId(), user.getWarehouseId())) {
             throw new BusinessException(ErrorCode.DATA_VERSION_CONFLICT);
         }
 
@@ -324,9 +324,9 @@ public class UserService {
 
         // 更新
         try {
-            int row = userMapper.updateEnabled(id, request.enabled(), request.version());
+            int updatedRows = userMapper.updateEnabled(id, request.enabled(), request.version());
 
-            if (row != 1) {
+            if (updatedRows != 1) {
                 throw new BusinessException(ErrorCode.DATA_VERSION_CONFLICT);
             }
         } catch (DuplicateKeyException e) {
@@ -379,13 +379,13 @@ public class UserService {
 
         String passwordHash = passwordEncoder.encode("123456");
 
-        int rows = userMapper.updatePassword(
+        int updatedRows = userMapper.updatePassword(
                 user.getId(),
                 passwordHash,
                 user.getVersion()
         );
 
-        if (rows != 1) {
+        if (updatedRows != 1) {
             throw new BusinessException(ErrorCode.DATA_VERSION_CONFLICT);
         }
     }

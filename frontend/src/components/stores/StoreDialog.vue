@@ -25,7 +25,7 @@ const form = reactive({
   duration: '' as number | string,
   remark: '',
 })
-const submitted = ref(false)
+const hasSubmitted = ref(false)
 const record = computed(
   () =>
     props.store && {
@@ -34,8 +34,8 @@ const record = computed(
       enabled: props.store.enabled,
     },
 )
-const invalidName = computed(() => submitted.value && !form.name.trim())
-const invalidAddress = computed(() => submitted.value && !form.address.trim())
+const isNameInvalid = computed(() => hasSubmitted.value && !form.name.trim())
+const isAddressInvalid = computed(() => hasSubmitted.value && !form.address.trim())
 
 function clockTime(value: string) {
   if (!value) return null
@@ -47,8 +47,8 @@ function clockSeconds(value: string) {
   return hours * 3600 + minutes * 60 + seconds
 }
 
-const windowError = computed(() => {
-  if (!submitted.value) return ''
+const receiveWindowError = computed(() => {
+  if (!hasSubmitted.value) return ''
   const start = clockTime(form.start)
   const end = clockTime(form.end)
   if (!start && !end) return ''
@@ -56,8 +56,8 @@ const windowError = computed(() => {
   return end <= start ? t('收货结束时间必须晚于开始时间。') : ''
 })
 
-const durationError = computed(() => {
-  if (!submitted.value || windowError.value || form.duration === '') return ''
+const serviceDurationError = computed(() => {
+  if (!hasSubmitted.value || receiveWindowError.value || form.duration === '') return ''
   const start = clockTime(form.start)
   const end = clockTime(form.end)
   return start && end && Number(form.duration) > clockSeconds(end) - clockSeconds(start)
@@ -77,12 +77,17 @@ function resetForm() {
     duration: store?.defaultServiceDurationSeconds ?? '',
     remark: store?.remark ?? '',
   })
-  submitted.value = false
+  hasSubmitted.value = false
 }
 
 async function save() {
-  submitted.value = true
-  if (invalidName.value || invalidAddress.value || windowError.value || durationError.value)
+  hasSubmitted.value = true
+  if (
+    isNameInvalid.value ||
+    isAddressInvalid.value ||
+    receiveWindowError.value ||
+    serviceDurationError.value
+  )
     return false
 
   const values = {
@@ -128,10 +133,10 @@ async function changeStatus(enabled: boolean) {
           maxlength="100"
           required
           :disabled="busy"
-          :aria-invalid="invalidName || undefined"
-          :aria-describedby="invalidName ? 'store-name-error' : undefined"
+          :aria-invalid="isNameInvalid || undefined"
+          :aria-describedby="isNameInvalid ? 'store-name-error' : undefined"
         />
-        <FieldError v-if="invalidName" id="store-name-error" class="text-xs">{{
+        <FieldError v-if="isNameInvalid" id="store-name-error" class="text-xs">{{
           t('请输入门店名称。')
         }}</FieldError>
       </Field>
@@ -143,10 +148,10 @@ async function changeStatus(enabled: boolean) {
           maxlength="255"
           required
           :disabled="busy"
-          :aria-invalid="invalidAddress || undefined"
-          :aria-describedby="invalidAddress ? 'store-address-error' : undefined"
+          :aria-invalid="isAddressInvalid || undefined"
+          :aria-describedby="isAddressInvalid ? 'store-address-error' : undefined"
         />
-        <FieldError v-if="invalidAddress" id="store-address-error" class="text-xs">{{
+        <FieldError v-if="isAddressInvalid" id="store-address-error" class="text-xs">{{
           t('请输入门店地址。')
         }}</FieldError>
       </Field>
@@ -185,8 +190,8 @@ async function changeStatus(enabled: boolean) {
             type="time"
             step="1"
             :disabled="busy"
-            :aria-invalid="(!!windowError && !form.start) || undefined"
-            :aria-describedby="windowError ? 'store-window-error' : undefined"
+            :aria-invalid="(!!receiveWindowError && !form.start) || undefined"
+            :aria-describedby="receiveWindowError ? 'store-window-error' : undefined"
           />
         </Field>
         <Field>
@@ -197,11 +202,11 @@ async function changeStatus(enabled: boolean) {
             type="time"
             step="1"
             :disabled="busy"
-            :aria-invalid="!!windowError || undefined"
-            :aria-describedby="windowError ? 'store-window-error' : undefined"
+            :aria-invalid="!!receiveWindowError || undefined"
+            :aria-describedby="receiveWindowError ? 'store-window-error' : undefined"
           />
-          <FieldError v-if="windowError" id="store-window-error" class="text-xs">{{
-            windowError
+          <FieldError v-if="receiveWindowError" id="store-window-error" class="text-xs">{{
+            receiveWindowError
           }}</FieldError>
         </Field>
       </div>
@@ -215,11 +220,11 @@ async function changeStatus(enabled: boolean) {
           max="86399"
           step="1"
           :disabled="busy"
-          :aria-invalid="!!durationError || undefined"
-          :aria-describedby="durationError ? 'store-duration-error' : undefined"
+          :aria-invalid="!!serviceDurationError || undefined"
+          :aria-describedby="serviceDurationError ? 'store-duration-error' : undefined"
         />
-        <FieldError v-if="durationError" id="store-duration-error" class="text-xs">{{
-          durationError
+        <FieldError v-if="serviceDurationError" id="store-duration-error" class="text-xs">{{
+          serviceDurationError
         }}</FieldError>
       </Field>
       <Field>

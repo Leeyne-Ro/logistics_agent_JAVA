@@ -54,11 +54,11 @@ public class AuthController {
         Authentication authentication = authService.authenticate(loginRequest);
         sessionAuthenticationStrategy.onAuthentication(authentication, request, response);
 
-        SecurityContext context = SecurityContextHolder.createEmptyContext();
-        context.setAuthentication(authentication);
-        SecurityContextHolder.setContext(context);
+        SecurityContext securityContext = SecurityContextHolder.createEmptyContext();
+        securityContext.setAuthentication(authentication);
+        SecurityContextHolder.setContext(securityContext);
 
-        securityContextRepository.saveContext(context, request, response);
+        securityContextRepository.saveContext(securityContext, request, response);
 
         LoginUser loginUser = (LoginUser) authentication.getPrincipal();
 

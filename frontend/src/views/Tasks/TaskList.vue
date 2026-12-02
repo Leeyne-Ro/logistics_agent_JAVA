@@ -72,14 +72,14 @@ const initialWarehouseId = computed(() =>
     : undefined,
 )
 
-const selectedIds = ref(new Set<number>())
+const selectedTaskIds = ref(new Set<number>())
 const selectAllState = computed(() => {
-  if (!selectedIds.value.size) return false
-  return selectedIds.value.size === tasks.value.length ? true : 'indeterminate'
+  if (!selectedTaskIds.value.size) return false
+  return selectedTaskIds.value.size === tasks.value.length ? true : 'indeterminate'
 })
 
-const createOpen = ref(false)
-const creating = ref(false)
+const createTaskOpen = ref(false)
+const submittingTask = ref(false)
 
 async function loadWarehouses() {
   if (!isSystemAdmin.value || loadingWarehouses.value) return
@@ -101,7 +101,7 @@ async function loadTasks(page = currentPage.value, requestedFilters = appliedFil
 
   loading.value = true
   loadError.value = ''
-  selectedIds.value = new Set()
+  selectedTaskIds.value = new Set()
 
   const query = {
     businessDate: requestedFilters.businessDate,
@@ -151,16 +151,16 @@ function resetFilters() {
 }
 
 function setPageSelection(checked: boolean) {
-  selectedIds.value = new Set(checked ? tasks.value.map(({ id }) => id) : [])
+  selectedTaskIds.value = new Set(checked ? tasks.value.map(({ id }) => id) : [])
 }
 
 function setRowSelection(id: number, checked: boolean) {
-  if (checked) selectedIds.value.add(id)
-  else selectedIds.value.delete(id)
+  if (checked) selectedTaskIds.value.add(id)
+  else selectedTaskIds.value.delete(id)
 }
 
 function openPlanning() {
-  const selected = tasks.value.filter((task) => selectedIds.value.has(task.id))
+  const selected = tasks.value.filter((task) => selectedTaskIds.value.has(task.id))
   const first = selected[0]
   const account = currentUser.value
   if (!first || !account) return
@@ -185,22 +185,22 @@ function openPlanning() {
 }
 
 function setCreateOpen(open: boolean) {
-  if (creating.value) return
-  createOpen.value = open
+  if (submittingTask.value) return
+  createTaskOpen.value = open
 }
 
 async function saveNewTask(values: TaskCreateValues) {
-  if (creating.value) return
-  creating.value = true
+  if (submittingTask.value) return
+  submittingTask.value = true
   try {
     const task = await createTask(values)
-    createOpen.value = false
+    createTaskOpen.value = false
     showNotice(t`任务 ${task.displayCode} 已新增。`)
     await loadTasks(1)
   } catch (error) {
     showNotice(errorMessage(error, t('新增配送任务失败。')), 'destructive')
   } finally {
-    creating.value = false
+    submittingTask.value = false
   }
 }
 
@@ -300,11 +300,11 @@ onUnmounted(() => controller.abort())
             @imported="refreshAfterImport"
           />
           <div class="grid shrink-0 grid-cols-2 gap-2">
-            <Dialog :open="createOpen" @update:open="setCreateOpen">
+            <Dialog :open="createTaskOpen" @update:open="setCreateOpen">
               <DialogTrigger as-child>
                 <Button
                   class="w-full"
-                  :disabled="loading || creating || loadingWarehouses || !!warehouseError"
+                  :disabled="loading || submittingTask || loadingWarehouses || !!warehouseError"
                 >
                   {{ t('新增任务') }}
                 </Button>
@@ -317,13 +317,17 @@ onUnmounted(() => controller.abort())
                   :warehouses="enabledWarehouses"
                   :initial-warehouse-id="initialWarehouseId"
                   :initial-business-date="appliedFilters.businessDate"
-                  :busy="creating"
+                  :busy="submittingTask"
                   @submit="saveNewTask"
                   @close="setCreateOpen(false)"
                 />
               </DialogContent>
             </Dialog>
-            <Button class="w-full" :disabled="loading || !selectedIds.size" @click="openPlanning">
+            <Button
+              class="w-full"
+              :disabled="loading || !selectedTaskIds.size"
+              @click="openPlanning"
+            >
               {{ t('规划') }}
             </Button>
           </div>
@@ -342,7 +346,7 @@ onUnmounted(() => controller.abort())
         :tasks="tasks"
         :show-warehouse="isSystemAdmin"
         :loading="loading"
-        :selected-ids="selectedIds"
+        :selected-ids="selectedTaskIds"
       >
         <template #selection-header>
           <Checkbox
@@ -355,7 +359,7 @@ onUnmounted(() => controller.abort())
         <template #selection="{ task }">
           <Checkbox
             :aria-label="t`选择任务 ${task.displayCode}`"
-            :model-value="selectedIds.has(task.id)"
+            :model-value="selectedTaskIds.has(task.id)"
             :disabled="loading || !!loadError"
             @change="setRowSelection(task.id, $event)"
           />
@@ -380,8 +384,8 @@ onUnmounted(() => controller.abort())
           class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gray-500 dark:text-gray-400"
         >
           <span>{{ t('共') }} {{ total }} {{ t('条任务') }}</span>
-          <span v-if="selectedIds.size" role="status"
-            >{{ t('当前页已选') }} {{ selectedIds.size }} {{ t('条') }}</span
+          <span v-if="selectedTaskIds.size" role="status"
+            >{{ t('当前页已选') }} {{ selectedTaskIds.size }} {{ t('条') }}</span
           >
         </div>
 

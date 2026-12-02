@@ -19,10 +19,10 @@ public class DatabaseCheckController {
 
     @GetMapping("/db-check")
     public Map<String, Object> checkDatabase() {
-        Integer result = databaseCheckMapper.checkConnection();
+        Integer connectionStatus = databaseCheckMapper.checkConnection();
         return Map.of(
                 "message", "数据库连接成功",
-                "result", result
+                "result", connectionStatus
         );
     }
 

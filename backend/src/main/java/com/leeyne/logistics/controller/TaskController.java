@@ -37,10 +37,10 @@ public class TaskController {
             @RequestParam(name = "page", defaultValue = "1") int page,
             @RequestParam(name = "size", defaultValue = "15") int size
     ) {
-        PageResponse<StoreResponse> stores = storeService.getStorePage(name, true, page, size);
+        PageResponse<StoreResponse> storePage = storeService.getStorePage(name, true, page, size);
         return new PageResponse<>(
-                stores.records().stream().map(TaskStoreOption::from).toList(),
-                stores.total(), stores.page(), stores.size(), stores.totalPages()
+                storePage.records().stream().map(TaskStoreOption::from).toList(),
+                storePage.total(), storePage.page(), storePage.size(), storePage.totalPages()
         );
     }
 

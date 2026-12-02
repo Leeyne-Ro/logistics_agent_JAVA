@@ -33,15 +33,15 @@ const props = defineProps<{
   showRoutes: boolean
   noneAssigned?: boolean
 }>()
-const selectedVehicle = ref('all')
-const detailVehicle = ref<number | null>(null)
-const detailRoute = computed(() =>
-  props.routes.find((route) => route.vehicleId === detailVehicle.value),
+const selectedVehicleId = ref('all')
+const detailVehicleId = ref<number | null>(null)
+const detailVehicleRoute = computed(() =>
+  props.routes.find((route) => route.vehicleId === detailVehicleId.value),
 )
-const detailOpen = computed({
-  get: () => !!detailRoute.value,
+const routeDetailsOpen = computed({
+  get: () => !!detailVehicleRoute.value,
   set: (open: boolean) => {
-    if (!open) detailVehicle.value = null
+    if (!open) detailVehicleId.value = null
   },
 })
 const taskLabels = computed(() =>
@@ -54,15 +54,15 @@ const taskLabels = computed(() =>
 watch(
   () => [props.jobId, props.batchId],
   () => {
-    selectedVehicle.value = 'all'
-    detailVehicle.value = null
+    selectedVehicleId.value = 'all'
+    detailVehicleId.value = null
   },
 )
 watch(
   () => props.routes,
   (routes) => {
-    if (!routes.some((route) => String(route.vehicleId) === selectedVehicle.value))
-      selectedVehicle.value = 'all'
+    if (!routes.some((route) => String(route.vehicleId) === selectedVehicleId.value))
+      selectedVehicleId.value = 'all'
   },
 )
 </script>
@@ -77,7 +77,7 @@ watch(
         <PlanningRouteMap
           :job-id="jobId"
           :batch-id="batchId"
-          :selected-vehicle="selectedVehicle"
+          :selected-vehicle="selectedVehicleId"
           :show-routes="showRoutes"
           :task-labels="taskLabels"
         />
@@ -92,10 +92,10 @@ watch(
           variant="outline"
           size="lg"
           class="mb-3 h-12 w-full bg-gray-100 text-base font-semibold text-gray-700 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
-          :class="selectedVehicle === 'all' ? 'border-gray-400 dark:border-gray-500' : undefined"
+          :class="selectedVehicleId === 'all' ? 'border-gray-400 dark:border-gray-500' : undefined"
           :disabled="!routes.length"
-          :aria-pressed="selectedVehicle === 'all'"
-          @click="selectedVehicle = 'all'"
+          :aria-pressed="selectedVehicleId === 'all'"
+          @click="selectedVehicleId = 'all'"
         >
           Select All
         </Button>
@@ -108,15 +108,15 @@ watch(
             :key="item.vehicleId"
             class="flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-3"
             :class="
-              selectedVehicle === String(item.vehicleId)
+              selectedVehicleId === String(item.vehicleId)
                 ? 'bg-brand-50 dark:bg-brand-500/10'
                 : 'hover:bg-gray-50 dark:hover:bg-white/5'
             "
-            @click="selectedVehicle = String(item.vehicleId)"
+            @click="selectedVehicleId = String(item.vehicleId)"
           >
             <Button
               variant="ghost"
-              :aria-pressed="selectedVehicle === String(item.vehicleId)"
+              :aria-pressed="selectedVehicleId === String(item.vehicleId)"
               class="h-auto min-w-0 flex-1 justify-start rounded-none px-0 py-0 text-start hover:bg-transparent dark:hover:bg-transparent"
             >
               <span class="min-w-0 flex-1 space-y-1">
@@ -136,7 +136,7 @@ watch(
               variant="outline"
               size="xs"
               class="h-7 shrink-0 px-2.5 text-xs"
-              @click.stop="detailVehicle = item.vehicleId"
+              @click.stop="detailVehicleId = item.vehicleId"
               >{{ t('详情') }}</Button
             >
           </li>
@@ -144,13 +144,13 @@ watch(
       </div>
     </div>
   </ComponentCard>
-  <Dialog v-model:open="detailOpen">
+  <Dialog v-model:open="routeDetailsOpen">
     <DialogContent placement="right" :show-close-button="false">
-      <template v-if="detailRoute">
+      <template v-if="detailVehicleRoute">
         <DialogHeader class="flex-row items-center justify-between gap-3">
           <DialogTitle class="min-w-0 break-words"
-            >{{ detailRoute.vehiclePlateNumber || '—' }} -
-            {{ detailRoute.driverName || '—' }}</DialogTitle
+            >{{ detailVehicleRoute.vehiclePlateNumber || '—' }} -
+            {{ detailVehicleRoute.driverName || '—' }}</DialogTitle
           >
           <DialogClose as-child
             ><Button variant="ghost" size="icon-sm" :aria-label="t('关闭')"
@@ -161,13 +161,13 @@ watch(
         <dl class="grid gap-4 text-sm sm:grid-cols-2 xl:grid-cols-4">
           <div
             v-for="entry in [
-              [t('预计返仓时间'), formatTaskDateTime(detailRoute.returnAt)],
-              [t('总里程'), t`${(detailRoute.distanceMeters / 1000).toFixed(2)} 公里`],
-              ...(detailRoute.totalWeightKg !== undefined
-                ? [[t('重量'), `${detailRoute.totalWeightKg} kg`]]
+              [t('预计返仓时间'), formatTaskDateTime(detailVehicleRoute.returnAt)],
+              [t('总里程'), t`${(detailVehicleRoute.distanceMeters / 1000).toFixed(2)} 公里`],
+              ...(detailVehicleRoute.totalWeightKg !== undefined
+                ? [[t('重量'), `${detailVehicleRoute.totalWeightKg} kg`]]
                 : []),
-              ...(detailRoute.totalVolumeM3 !== undefined
-                ? [[t('体积'), `${detailRoute.totalVolumeM3} m³`]]
+              ...(detailVehicleRoute.totalVolumeM3 !== undefined
+                ? [[t('体积'), `${detailVehicleRoute.totalVolumeM3} m³`]]
                 : []),
             ]"
             :key="entry[0]"
@@ -201,9 +201,9 @@ watch(
               </TableRow>
             </TableHeader>
             <TableBody :class="listTableClasses.body">
-              <EmptyTableRow v-if="!detailRoute.stops.length" :colspan="batchId ? 6 : 5" />
+              <EmptyTableRow v-if="!detailVehicleRoute.stops.length" :colspan="batchId ? 6 : 5" />
               <TableRow
-                v-for="(stop, index) in detailRoute.stops"
+                v-for="(stop, index) in detailVehicleRoute.stops"
                 :key="stop.taskId"
                 class="whitespace-nowrap tabular-nums"
               >

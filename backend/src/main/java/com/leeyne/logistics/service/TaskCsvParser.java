@@ -26,33 +26,33 @@ public class TaskCsvParser {
             if (reader.read() != '\uFEFF') reader.reset();
 
             try (CSVParser parser = FORMAT.parse(reader)) {
-                var records = parser.iterator();
+                var csvRecords = parser.iterator();
 
-                if (!records.hasNext() || !records.next().toList().equals(HEADERS)) {
+                if (!csvRecords.hasNext() || !csvRecords.next().toList().equals(HEADERS)) {
                     throw new IllegalArgumentException("CSV 表头与模板不一致");
                 }
 
-                List<TaskImportRow> rows = new ArrayList<>();
+                List<TaskImportRow> importRows = new ArrayList<>();
 
-                while (records.hasNext()) {
-                    CSVRecord row = records.next();
-                    if (row.size() != HEADERS.size()) {
-                        throw new IllegalArgumentException("CSV 第 " + row.getRecordNumber() + " 条记录应有 9 列");
+                while (csvRecords.hasNext()) {
+                    CSVRecord csvRecord = csvRecords.next();
+                    if (csvRecord.size() != HEADERS.size()) {
+                        throw new IllegalArgumentException("CSV 第 " + csvRecord.getRecordNumber() + " 条记录应有 9 列");
                     }
 
-                    rows.add(new TaskImportRow(
-                            row.getRecordNumber(),
-                            row.get(0), row.get(1), row.get(2),
-                            row.get(3), row.get(4), row.get(5),
-                            row.get(6), row.get(7), row.get(8)
+                    importRows.add(new TaskImportRow(
+                            csvRecord.getRecordNumber(),
+                            csvRecord.get(0), csvRecord.get(1), csvRecord.get(2),
+                            csvRecord.get(3), csvRecord.get(4), csvRecord.get(5),
+                            csvRecord.get(6), csvRecord.get(7), csvRecord.get(8)
                     ));
                 }
 
-                if (rows.isEmpty()) {
+                if (importRows.isEmpty()) {
                     throw new IllegalArgumentException("CSV 至少需要一条任务记录");
                 }
 
-                return rows;
+                return importRows;
             }
         } catch (UncheckedIOException e) {
             throw e.getCause();

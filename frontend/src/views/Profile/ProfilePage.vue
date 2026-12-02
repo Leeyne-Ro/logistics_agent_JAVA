@@ -25,20 +25,20 @@ const profileFields = [
   { key: 'name', label: '姓名', type: 'text', maxlength: 24 },
   { key: 'phone', label: '手机号', type: 'tel', maxlength: 11 },
 ] as const
-const draft = reactive({ username: '', name: '', phone: '' })
+const profileForm = reactive({ username: '', name: '', phone: '' })
 const loading = ref(true)
 const loadError = ref('')
-const conflict = ref(false)
-const savingProfile = ref(false)
+const hasVersionConflict = ref(false)
+const submittingProfile = ref(false)
 const notice = ref<OperationNoticeMessage | null>(null)
 const controller = new AbortController()
 
 const profile = currentUser
 
-function fillDraft(account: User) {
-  draft.username = account.username
-  draft.name = account.name
-  draft.phone = account.phone
+function fillProfileForm(account: User) {
+  profileForm.username = account.username
+  profileForm.name = account.name
+  profileForm.phone = account.phone
 }
 
 async function loadProfile() {
@@ -46,8 +46,8 @@ async function loadProfile() {
   loadError.value = ''
   try {
     const account = await refreshCurrentUser(controller.signal)
-    fillDraft(account)
-    conflict.value = false
+    fillProfileForm(account)
+    hasVersionConflict.value = false
   } catch (error) {
     if (!controller.signal.aborted) loadError.value = errorMessage(error, t('无法加载个人信息。'))
   } finally {
@@ -56,27 +56,27 @@ async function loadProfile() {
 }
 
 async function saveProfile() {
-  if (!profile.value || savingProfile.value || loading.value || conflict.value) return
+  if (!profile.value || submittingProfile.value || loading.value || hasVersionConflict.value) return
   const values = {
-    username: draft.username.trim(),
-    name: draft.name.trim(),
-    phone: draft.phone.trim(),
+    username: profileForm.username.trim(),
+    name: profileForm.name.trim(),
+    phone: profileForm.phone.trim(),
   }
   if (!values.username || !values.name || !values.phone) {
     notice.value = { message: t('请填写用户名、姓名和手机号。'), variant: 'destructive' }
     return
   }
 
-  savingProfile.value = true
+  submittingProfile.value = true
   try {
     const account = await updateOwnProfile({ ...values, version: profile.value.version })
-    fillDraft(account)
+    fillProfileForm(account)
     notice.value = { message: t('个人信息已保存。'), variant: 'success' }
   } catch (error) {
-    conflict.value = error instanceof ApiError && error.code === 'DATA_VERSION_CONFLICT'
+    hasVersionConflict.value = error instanceof ApiError && error.code === 'DATA_VERSION_CONFLICT'
     notice.value = { message: errorMessage(error, t('保存个人信息失败。')), variant: 'destructive' }
   } finally {
-    savingProfile.value = false
+    submittingProfile.value = false
   }
 }
 
@@ -117,21 +117,21 @@ onUnmounted(() => controller.abort())
               <FieldLabel :for="`profile-${field.key}`">{{ t(field.label) }}</FieldLabel>
               <Input
                 :id="`profile-${field.key}`"
-                v-model="draft[field.key]"
+                v-model="profileForm[field.key]"
                 :type="field.type"
                 :maxlength="field.maxlength"
                 required
-                :disabled="savingProfile || conflict"
+                :disabled="submittingProfile || hasVersionConflict"
               />
               <FieldDescription v-if="field.key === 'username'">{{
                 t('修改用户名后需要重新登录。')
               }}</FieldDescription>
             </Field>
-            <Button v-if="conflict" variant="outline" @click="loadProfile">{{
+            <Button v-if="hasVersionConflict" variant="outline" @click="loadProfile">{{
               t('重新加载资料')
             }}</Button>
-            <Button v-else type="submit" :disabled="savingProfile">{{
-              savingProfile ? t('保存中…') : t('保存资料')
+            <Button v-else type="submit" :disabled="submittingProfile">{{
+              submittingProfile ? t('保存中…') : t('保存资料')
             }}</Button>
           </form>
         </template>

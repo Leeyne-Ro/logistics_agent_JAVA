@@ -55,32 +55,32 @@ public class PlanningJobProcessor {
         try {
             String inputSnapshot = job.getInputSnapshot();      // JSON格式
             // 转为JAVA对象
-            PlanningInputSnapshot input = objectMapper.readValue(inputSnapshot, PlanningInputSnapshot.class);
-            if (input == null || input.warehouse() == null || input.departureAt() == null
-                    || input.tasks() == null || input.tasks().isEmpty()
-                    || input.capacity() == null || input.capacity().isEmpty()) {
+            PlanningInputSnapshot planningInput = objectMapper.readValue(inputSnapshot, PlanningInputSnapshot.class);
+            if (planningInput == null || planningInput.warehouse() == null || planningInput.departureAt() == null
+                    || planningInput.tasks() == null || planningInput.tasks().isEmpty()
+                    || planningInput.capacity() == null || planningInput.capacity().isEmpty()) {
                 throw new IllegalStateException("Incomplete planning input snapshot");
             }
 
             failureReason = ErrorCode.PLANNING_ROAD_DATA_UNAVAILABLE.name();
-            RoadMatrix matrix = amapEnabled ? buildAmapMatrix(input) : build(input);
+            RoadMatrix roadMatrix = amapEnabled ? buildAmapMatrix(planningInput) : build(planningInput);
             failureReason = "PLANNING_SOLVER_FAILED";
-            FixedMatrixPlanningSolver.Result result = solver.solveWithOrTools(input, matrix);
+            FixedMatrixPlanningSolver.Result planningResult = solver.solveWithOrTools(planningInput, roadMatrix);
 
             failureReason = "PLANNING_RESULT_SAVE_FAILED";
-            String matrixJSON = objectMapper.writeValueAsString(matrix);
-            String resultJSON = objectMapper.writeValueAsString(result);
+            String matrixJson = objectMapper.writeValueAsString(roadMatrix);
+            String resultJson = objectMapper.writeValueAsString(planningResult);
 
             // 保存事物
             transaction.executeWithoutResult(status -> {
                 if (planningJobMapper.markSucceeded(
                         claim.jobId(),
                         claim.executionToken(),
-                        matrixJSON
+                        matrixJson
                 ) != 1
                 ) return;
 
-                if (planningJobMapper.insertResult(claim.jobId(), resultJSON) != 1) {
+                if (planningJobMapper.insertResult(claim.jobId(), resultJson) != 1) {
                     throw new IllegalStateException("规划结果写入失败");
                 }
             });
@@ -105,11 +105,11 @@ public class PlanningJobProcessor {
         long[][] distanceMeters = new long[nodeCount][nodeCount];
         long[][] travelSeconds = new long[nodeCount][nodeCount];
 
-        for (int from = 0; from < nodeCount; from++) {
-            for (int to = 0; to < nodeCount; to++) {
-                if (from != to) {
-                    distanceMeters[from][to] = DISTANCE_METERS;
-                    travelSeconds[from][to] = TRAVEL_SECONDS;
+        for (int fromNode = 0; fromNode < nodeCount; fromNode++) {
+            for (int toNode = 0; toNode < nodeCount; toNode++) {
+                if (fromNode != toNode) {
+                    distanceMeters[fromNode][toNode] = DISTANCE_METERS;
+                    travelSeconds[fromNode][toNode] = TRAVEL_SECONDS;
                 }
             }
         }
@@ -131,40 +131,40 @@ public class PlanningJobProcessor {
         ));
     }
 
-    private RoadLeg[] parseDrivingLegs(String res, int originCount) {
-        if (res == null || res.isBlank()) {
+    private RoadLeg[] parseDrivingLegs(String responseJson, int originCount) {
+        if (responseJson == null || responseJson.isBlank()) {
             throw new BusinessException(ErrorCode.PLANNING_ROAD_DATA_UNAVAILABLE);
         }
 
         try {
-            JsonNode body = objectMapper.readTree(res);
-            JsonNode results = body.path("results");
+            JsonNode responseBody = objectMapper.readTree(responseJson);
+            JsonNode distanceResults = responseBody.path("results");
 
-            if (!"1".equals(body.path("status").asText())
-                    || !results.isArray()
-                    || results.size() != originCount
+            if (!"1".equals(responseBody.path("status").asText())
+                    || !distanceResults.isArray()
+                    || distanceResults.size() != originCount
             ) {
                 throw new BusinessException(ErrorCode.PLANNING_ROAD_DATA_UNAVAILABLE);
             }
 
             RoadLeg[] legsByOrigin = new RoadLeg[originCount];
-            for (JsonNode item : results) {
-                int index = Integer.parseInt(item.path("origin_id").asText()) - 1;
+            for (JsonNode distanceResult : distanceResults) {
+                int originIndex = Integer.parseInt(distanceResult.path("origin_id").asText()) - 1;
 
-                if (index < 0 || index >= originCount
-                        || legsByOrigin[index] != null
-                        || item.hasNonNull("code")) {
+                if (originIndex < 0 || originIndex >= originCount
+                        || legsByOrigin[originIndex] != null
+                        || distanceResult.hasNonNull("code")) {
                     throw new BusinessException(ErrorCode.PLANNING_ROAD_DATA_UNAVAILABLE);
                 }
 
-                long distanceMeters = Long.parseLong(item.path("distance").asText());
-                long travelSeconds = Long.parseLong(item.path("duration").asText());
+                long distanceMeters = Long.parseLong(distanceResult.path("distance").asText());
+                long travelSeconds = Long.parseLong(distanceResult.path("duration").asText());
 
                 if (distanceMeters < 0 || travelSeconds < 0) {
                     throw new BusinessException(ErrorCode.PLANNING_ROAD_DATA_UNAVAILABLE);
                 }
 
-                legsByOrigin[index] = new RoadLeg(distanceMeters, travelSeconds);
+                legsByOrigin[originIndex] = new RoadLeg(distanceMeters, travelSeconds);
             }
 
             return legsByOrigin;
@@ -190,29 +190,29 @@ public class PlanningJobProcessor {
         long[][] distanceMeters = new long[nodeCount][nodeCount];
         long[][] travelSeconds = new long[nodeCount][nodeCount];
 
-        for (int to = 0; to < nodeCount; to++) {
-            String destination = coordinates.get(to);
+        for (int toNode = 0; toNode < nodeCount; toNode++) {
+            String destination = coordinates.get(toNode);
             List<String> origins = new ArrayList<>();
             List<Integer> fromNodes = new ArrayList<>();
 
-            for (int from = 0; from < nodeCount; from++) {
-                String origin = coordinates.get(from);
+            for (int fromNode = 0; fromNode < nodeCount; fromNode++) {
+                String origin = coordinates.get(fromNode);
                 if (origin.equals(destination)) continue;
 
                 origins.add(origin);
-                fromNodes.add(from);
+                fromNodes.add(fromNode);
             }
 
             for (int offset = 0; offset < origins.size(); offset += AMAP_MAX_ORIGINS_PER_REQUEST) {
-                int end = Math.min(offset + AMAP_MAX_ORIGINS_PER_REQUEST, origins.size());
-                List<String> batch = origins.subList(offset, end);
+                int batchEnd = Math.min(offset + AMAP_MAX_ORIGINS_PER_REQUEST, origins.size());
+                List<String> originBatch = origins.subList(offset, batchEnd);
 
-                RoadLeg[] legs = parseDrivingLegs(fetchDrivingLegs(batch, destination),batch.size());
+                RoadLeg[] drivingLegs = parseDrivingLegs(fetchDrivingLegs(originBatch, destination),originBatch.size());
 
-                for (int i = 0; i < legs.length; i++) {
-                    int from = fromNodes.get(offset + i);
-                    distanceMeters[from][to] = legs[i].distanceMeters();
-                    travelSeconds[from][to] = legs[i].travelSeconds();
+                for (int legIndex = 0; legIndex < drivingLegs.length; legIndex++) {
+                    int fromNode = fromNodes.get(offset + legIndex);
+                    distanceMeters[fromNode][toNode] = drivingLegs[legIndex].distanceMeters();
+                    travelSeconds[fromNode][toNode] = drivingLegs[legIndex].travelSeconds();
                 }
             }
         }

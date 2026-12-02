@@ -30,7 +30,7 @@ const form = reactive({
   volume: '' as string | number,
   remark: '',
 })
-const submitted = ref(false)
+const hasSubmitted = ref(false)
 const record = computed(
   () =>
     props.vehicle && {
@@ -39,15 +39,17 @@ const record = computed(
       enabled: props.vehicle.enabled,
     },
 )
-const selectWarehouse = computed(() => !props.vehicle && currentUser.value?.role === 'system_admin')
+const showWarehousePicker = computed(
+  () => !props.vehicle && currentUser.value?.role === 'system_admin',
+)
 const warehouseName = computed(() =>
   props.vehicle
     ? props.vehicle.warehouseName || '—'
     : currentUser.value?.warehouseName || t('所属仓库'),
 )
-const invalidPlate = computed(() => submitted.value && !form.plateNumber.trim())
-const invalidWarehouse = computed(
-  () => submitted.value && selectWarehouse.value && !form.warehouseId,
+const isPlateNumberInvalid = computed(() => hasSubmitted.value && !form.plateNumber.trim())
+const isWarehouseInvalid = computed(
+  () => hasSubmitted.value && showWarehousePicker.value && !form.warehouseId,
 )
 
 function resetForm() {
@@ -59,12 +61,12 @@ function resetForm() {
     volume: vehicle?.capacityVolumeM3 ?? '',
     remark: vehicle?.remark ?? '',
   })
-  submitted.value = false
+  hasSubmitted.value = false
 }
 
 async function save() {
-  submitted.value = true
-  if (invalidPlate.value || invalidWarehouse.value) return false
+  hasSubmitted.value = true
+  if (isPlateNumberInvalid.value || isWarehouseInvalid.value) return false
 
   const values = {
     plateNumber: form.plateNumber.trim(),
@@ -76,7 +78,7 @@ async function save() {
   else
     await createVehicle({
       ...values,
-      ...(selectWarehouse.value ? { warehouseId: Number(form.warehouseId) } : {}),
+      ...(showWarehousePicker.value ? { warehouseId: Number(form.warehouseId) } : {}),
     })
   return true
 }
@@ -107,20 +109,20 @@ async function changeStatus(enabled: boolean) {
           maxlength="10"
           required
           :disabled="busy"
-          :aria-invalid="invalidPlate || undefined"
-          :aria-describedby="invalidPlate ? 'vehicle-plate-error' : undefined"
+          :aria-invalid="isPlateNumberInvalid || undefined"
+          :aria-describedby="isPlateNumberInvalid ? 'vehicle-plate-error' : undefined"
         />
-        <FieldError v-if="invalidPlate" id="vehicle-plate-error" class="text-xs">{{
+        <FieldError v-if="isPlateNumberInvalid" id="vehicle-plate-error" class="text-xs">{{
           t('请输入车牌号。')
         }}</FieldError>
       </Field>
-      <Field v-if="selectWarehouse">
+      <Field v-if="showWarehousePicker">
         <FieldLabel for="vehicle-warehouse">{{ t('所属仓库') }}</FieldLabel>
         <Select v-model="form.warehouseId" :disabled="busy">
           <SelectTrigger
             id="vehicle-warehouse"
-            :aria-invalid="invalidWarehouse || undefined"
-            :aria-describedby="invalidWarehouse ? 'vehicle-warehouse-error' : undefined"
+            :aria-invalid="isWarehouseInvalid || undefined"
+            :aria-describedby="isWarehouseInvalid ? 'vehicle-warehouse-error' : undefined"
           >
             <SelectValue :placeholder="t('请选择所属仓库')" />
           </SelectTrigger>
@@ -135,7 +137,7 @@ async function changeStatus(enabled: boolean) {
             </SelectItem>
           </SelectContent>
         </Select>
-        <FieldError v-if="invalidWarehouse" id="vehicle-warehouse-error" class="text-xs">{{
+        <FieldError v-if="isWarehouseInvalid" id="vehicle-warehouse-error" class="text-xs">{{
           t('请选择所属仓库。')
         }}</FieldError>
       </Field>

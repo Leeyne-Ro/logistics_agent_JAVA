@@ -35,10 +35,10 @@ public class AuthService {
     }
 
     public Authentication authenticate(LoginRequest request) {
-        var token = UsernamePasswordAuthenticationToken.unauthenticated(request.username(), request.password());
+        var loginToken = UsernamePasswordAuthenticationToken.unauthenticated(request.username(), request.password());
 
         try {
-            return authenticationManager.authenticate(token);
+            return authenticationManager.authenticate(loginToken);
         } catch (AuthenticationException e) {
             throw new BusinessException(ErrorCode.LOGIN_FAILED, e);
         }
@@ -74,9 +74,9 @@ public class AuthService {
 
         String passwordHash = passwordEncoder.encode(request.newPassword());
 
-        int rows = userMapper.updatePassword(user.getId(), passwordHash, user.getVersion());
+        int updatedRows = userMapper.updatePassword(user.getId(), passwordHash, user.getVersion());
 
-        if (rows != 1) {
+        if (updatedRows != 1) {
             throw new BusinessException(ErrorCode.DATA_VERSION_CONFLICT);
         }
 

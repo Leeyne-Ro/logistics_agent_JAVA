@@ -56,13 +56,13 @@ const form = reactive({
 })
 
 const stores = ref<StoreOption[]>([])
-const loadingStores = ref(true)
-const storesError = ref('')
+const loadingStoreOptions = ref(true)
+const storeLoadError = ref('')
 const validationError = ref('')
 const showReceiveWindowError = ref(false)
 const controller = new AbortController()
 
-const currentStoreMissing = computed(
+const isCurrentStoreUnavailable = computed(
   () => props.task && !stores.value.some((store) => store.id === props.task?.storeId),
 )
 
@@ -96,21 +96,21 @@ watch(
 )
 
 async function loadStores() {
-  loadingStores.value = true
-  storesError.value = ''
+  loadingStoreOptions.value = true
+  storeLoadError.value = ''
   try {
     stores.value = await listTaskStores(controller.signal)
   } catch (error) {
     if (!controller.signal.aborted) {
-      storesError.value = errorMessage(error, t('无法加载启用门店。'))
+      storeLoadError.value = errorMessage(error, t('无法加载启用门店。'))
     }
   } finally {
-    loadingStores.value = false
+    loadingStoreOptions.value = false
   }
 }
 
 function submit() {
-  if (props.busy || props.blocked || loadingStores.value || storesError.value) return
+  if (props.busy || props.blocked || loadingStoreOptions.value || storeLoadError.value) return
   validationError.value = ''
 
   if (!form.storeId || (showWarehousePicker.value && !form.warehouseId)) {
@@ -153,9 +153,9 @@ onUnmounted(() => controller.abort())
 
 <template>
   <form class="space-y-5" @submit.prevent="submit">
-    <FeedbackNotice v-if="storesError" variant="destructive" :message="storesError" />
+    <FeedbackNotice v-if="storeLoadError" variant="destructive" :message="storeLoadError" />
     <FeedbackNotice
-      v-else-if="!loadingStores && !stores.length && !task"
+      v-else-if="!loadingStoreOptions && !stores.length && !task"
       variant="warning"
       :message="t('当前没有启用门店。请启用门店后再新增任务。')"
     />
@@ -192,13 +192,15 @@ onUnmounted(() => controller.abort())
         <FieldLabel for="task-form-store">{{ t('收货门店') }}</FieldLabel>
         <Select
           v-model="form.storeId"
-          :disabled="busy || loadingStores || !!storesError || !stores.length"
+          :disabled="busy || loadingStoreOptions || !!storeLoadError || !stores.length"
         >
           <SelectTrigger id="task-form-store">
-            <SelectValue :placeholder="loadingStores ? t('正在加载门店…') : t('请选择收货门店')" />
+            <SelectValue
+              :placeholder="loadingStoreOptions ? t('正在加载门店…') : t('请选择收货门店')"
+            />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem v-if="task && currentStoreMissing" :value="String(task.storeId)">
+            <SelectItem v-if="task && isCurrentStoreUnavailable" :value="String(task.storeId)">
               {{ task.storeNameSnapshot }} {{ t('· 原任务门店') }}
             </SelectItem>
             <SelectItem v-for="store in stores" :key="store.id" :value="String(store.id)">
@@ -315,8 +317,8 @@ onUnmounted(() => controller.abort())
         :disabled="
           busy ||
           blocked ||
-          loadingStores ||
-          !!storesError ||
+          loadingStoreOptions ||
+          !!storeLoadError ||
           (!task && !stores.length) ||
           (showWarehousePicker && !warehouses?.length)
         "

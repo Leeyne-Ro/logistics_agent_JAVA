@@ -67,24 +67,24 @@ public class TaskImportService {
     }
 
     private String validateExternalTaskNo(TaskImportRow row, Set<String> seenNumbers, List<TaskImportError> errors) {
-        String number = row.externalTaskNo() == null ? "" : row.externalTaskNo().strip();
+        String externalTaskNo = row.externalTaskNo() == null ? "" : row.externalTaskNo().strip();
 
-        if (number.isEmpty()) {
+        if (externalTaskNo.isEmpty()) {
             addError(errors, row, "externalTaskNo", "REQUIRED", "validation.required");
             return null;
         }
 
-        if (number.length() > 64) {
+        if (externalTaskNo.length() > 64) {
             addError(errors, row, "externalTaskNo", "TOO_LONG", "task.import.externalTaskNo.tooLong");
             return null;
         }
 
-        if (!seenNumbers.add(number)) {
+        if (!seenNumbers.add(externalTaskNo)) {
             addError(errors, row, "externalTaskNo", "DUPLICATE_IN_FILE", "task.import.externalTaskNo.duplicateInFile");
             return null;
         }
 
-        return number;
+        return externalTaskNo;
     }
 
     private void addError(List<TaskImportError> errors, TaskImportRow row, String field, String code, String messageKey) {
@@ -93,42 +93,42 @@ public class TaskImportService {
     }
 
     private Map<Long, String> validateExternalTaskNumbers(long warehouseId, List<TaskImportRow> rows, List<TaskImportError> errors) {
-        Set<String> seenNumbers = new HashSet<>();
-        Map<Long, String> numbersByRow = new HashMap<>();
+        Set<String> seenExternalTaskNos = new HashSet<>();
+        Map<Long, String> externalTaskNosByRow = new HashMap<>();
 
         for (TaskImportRow row : rows) {
-            String number = validateExternalTaskNo(row, seenNumbers, errors);
-            if (number != null) {
-                numbersByRow.put(row.rowNumber(), number);
+            String externalTaskNo = validateExternalTaskNo(row, seenExternalTaskNos, errors);
+            if (externalTaskNo != null) {
+                externalTaskNosByRow.put(row.rowNumber(), externalTaskNo);
             }
         }
 
-        if (numbersByRow.isEmpty()) return numbersByRow;
+        if (externalTaskNosByRow.isEmpty()) return externalTaskNosByRow;
 
-        Set<String> existingNumbers = Set.copyOf(
-                taskMapper.findExistingExternalTaskNos(warehouseId, List.copyOf(numbersByRow.values()))
+        Set<String> existingExternalTaskNos = Set.copyOf(
+                taskMapper.findExistingExternalTaskNos(warehouseId, List.copyOf(externalTaskNosByRow.values()))
         );
 
         for (TaskImportRow row : rows) {
-            String number = numbersByRow.get(row.rowNumber());
-            if (number != null && existingNumbers.contains(number)) {
+            String externalTaskNo = externalTaskNosByRow.get(row.rowNumber());
+            if (externalTaskNo != null && existingExternalTaskNos.contains(externalTaskNo)) {
                 addError(errors, row, "externalTaskNo", "TASK_EXTERNAL_NO_DUPLICATE", "TASK_EXTERNAL_NO_DUPLICATE");
-                numbersByRow.remove(row.rowNumber());
+                externalTaskNosByRow.remove(row.rowNumber());
             }
         }
 
-        return numbersByRow;
+        return externalTaskNosByRow;
     }
 
     private Long validateStoreCode(TaskImportRow row, List<TaskImportError> errors) {
-        String code = row.storeCode() == null ? "" : row.storeCode().strip();
+        String storeCode = row.storeCode() == null ? "" : row.storeCode().strip();
 
-        if (code.isEmpty()) {
+        if (storeCode.isEmpty()) {
             addError(errors, row, "storeCode", "REQUIRED", "validation.required");
             return null;
         }
 
-        Long storeId = StoreDisplayCode.parse(code);
+        Long storeId = StoreDisplayCode.parse(storeCode);
         if (storeId == null) {
             addError(errors, row, "storeCode", "INVALID_STORE_CODE", "task.import.storeCode.invalid");
         }
@@ -193,9 +193,9 @@ public class TaskImportService {
         }
 
         try {
-            LocalDate date = LocalDate.parse(text);
-            if (text.length() == 10 && date.getYear() >= 1000) {
-                return date;
+            LocalDate businessDate = LocalDate.parse(text);
+            if (text.length() == 10 && businessDate.getYear() >= 1000) {
+                return businessDate;
             }
         } catch (DateTimeParseException e) {
             // 统一在下面记录格式错误。
@@ -222,19 +222,19 @@ public class TaskImportService {
             return null;
         }
 
-        BigDecimal value = new BigDecimal(text);
-        if (value.signum() <= 0) {
+        BigDecimal decimalValue = new BigDecimal(text);
+        if (decimalValue.signum() <= 0) {
             addError(errors, row, field, "NON_POSITIVE", "validation.number.positive");
             return null;
         }
 
-        int integerDigits = Math.max(0, value.precision() - value.scale());
-        if (integerDigits > maxIntegerDigits || value.scale() > maxFractionDigits) {
+        int integerDigits = Math.max(0, decimalValue.precision() - decimalValue.scale());
+        if (integerDigits > maxIntegerDigits || decimalValue.scale() > maxFractionDigits) {
             addError(errors, row, field, "INVALID_PRECISION", "task.import.number.precision");
             return null;
         }
 
-        return value;
+        return decimalValue;
     }
 
     private LocalTime parseReceiveTime(
@@ -269,33 +269,33 @@ public class TaskImportService {
         return null;
     }
 
-    private ReceivingRequirements validateReceivingRequirements(TaskImportRow row, LocalDate date, Store store, List<TaskImportError> errors) {
+    private ReceivingRequirements validateReceivingRequirements(TaskImportRow row, LocalDate businessDate, Store store, List<TaskImportError> errors) {
         int errorsBeforeParsing = errors.size();
 
-        LocalTime start = parseReceiveTime(row, row.receiveWindowStart(), "receiveWindowStart", errors);
-        LocalTime end = parseReceiveTime(row, row.receiveWindowEnd(), "receiveWindowEnd", errors);
-        Integer seconds = parseServiceDuration(row, errors);
+        LocalTime receiveStart = parseReceiveTime(row, row.receiveWindowStart(), "receiveWindowStart", errors);
+        LocalTime receiveEnd = parseReceiveTime(row, row.receiveWindowEnd(), "receiveWindowEnd", errors);
+        Integer serviceDurationSeconds = parseServiceDuration(row, errors);
 
-        if (errors.size() > errorsBeforeParsing || date == null || store == null) {
+        if (errors.size() > errorsBeforeParsing || businessDate == null || store == null) {
             return null;
         }
 
-        if (start == null && end == null) {
-            start = store.getDefaultReceiveStart();
-            end = store.getDefaultReceiveEnd();
+        if (receiveStart == null && receiveEnd == null) {
+            receiveStart = store.getDefaultReceiveStart();
+            receiveEnd = store.getDefaultReceiveEnd();
         }
-        if (seconds == null) {
-            seconds = store.getDefaultServiceDurationSeconds();
+        if (serviceDurationSeconds == null) {
+            serviceDurationSeconds = store.getDefaultServiceDurationSeconds();
         }
 
         try {
-            var window = TaskService.resolveReceiveWindow(date, start, end, seconds);
-            return new ReceivingRequirements(window.startUtc(), window.endUtc(), seconds);
+            var receiveWindow = TaskService.resolveReceiveWindow(businessDate, receiveStart, receiveEnd, serviceDurationSeconds);
+            return new ReceivingRequirements(receiveWindow.startUtc(), receiveWindow.endUtc(), serviceDurationSeconds);
         } catch (BusinessException e) {
             String code = e.getCode().name();
             String field = e.getCode() == ErrorCode.TASK_SERVICE_DURATION_INVALID
                     ? "serviceDurationSeconds"
-                    : (start == null ? "receiveWindowStart" : "receiveWindowEnd");
+                    : (receiveStart == null ? "receiveWindowStart" : "receiveWindowEnd");
 
             addError(errors, row, field, code, code);
             return null;
@@ -310,24 +310,24 @@ public class TaskImportService {
             requireEnabledWarehouse(warehouseMapper.getWarehouseByIdForUpdate(warehouseId));
         }
 
-        Map<Long, String> numbersByRow = validateExternalTaskNumbers(warehouseId, rows, errors);
+        Map<Long, String> externalTaskNosByRow = validateExternalTaskNumbers(warehouseId, rows, errors);
         List<ValidatedRow> validRows = new ArrayList<>();
 
         for (TaskImportRow row : rows) {
-            String number = numbersByRow.get(row.rowNumber());
+            String externalTaskNo = externalTaskNosByRow.get(row.rowNumber());
             Store store = storesByRow.get(row.rowNumber());
 
             int errorsBeforeRow = errors.size();
 
-            LocalDate date = validateBusinessDate(row, errors);
-            BigDecimal weight = validatePositiveDecimal(
+            LocalDate businessDate = validateBusinessDate(row, errors);
+            BigDecimal weightKg = validatePositiveDecimal(
                     row, row.weightKg(), "weightKg", 7, 3, errors
             );
-            BigDecimal volume = validatePositiveDecimal(
+            BigDecimal volumeM3 = validatePositiveDecimal(
                     row, row.volumeM3(), "volumeM3", 4, 6, errors
             );
-            ReceivingRequirements receiving = validateReceivingRequirements(
-                    row, date, store, errors
+            ReceivingRequirements receivingRequirements = validateReceivingRequirements(
+                    row, businessDate, store, errors
             );
 
             String remark = row.remark().strip();
@@ -335,15 +335,15 @@ public class TaskImportService {
                 addError(errors, row, "remark", "TOO_LONG", "task.import.remark.tooLong");
             }
 
-            if (number != null && store != null && errors.size() == errorsBeforeRow) {
+            if (externalTaskNo != null && store != null && errors.size() == errorsBeforeRow) {
                 validRows.add(new ValidatedRow(
                         row.rowNumber(),
-                        number,
+                        externalTaskNo,
                         store,
-                        date,
-                        weight,
-                        volume,
-                        receiving,
+                        businessDate,
+                        weightKg,
+                        volumeM3,
+                        receivingRequirements,
                         remark.isEmpty() ? null : remark
                 ));
             }
@@ -368,15 +368,15 @@ public class TaskImportService {
 
         requireEnabledWarehouse(warehouseMapper.getWarehouseById(warehouseId));
 
-        List<TaskImportRow> rows = parseRows(input);
-        ValidationResult result = validateRows(warehouseId, rows, false);
+        List<TaskImportRow> importRows = parseRows(input);
+        ValidationResult validationResult = validateRows(warehouseId, importRows, false);
 
         return new TaskImportPreviewResponse(
                 warehouseId,
-                rows.size(),
-                result.validRows().size(),
-                result.errors().isEmpty(),
-                result.errors()
+                importRows.size(),
+                validationResult.validRows().size(),
+                validationResult.errors().isEmpty(),
+                validationResult.errors()
         );
     }
 
@@ -402,15 +402,15 @@ public class TaskImportService {
         var loginUser = currentAccount.getLoginUser();
         long warehouseId = TaskService.resolveTaskWarehouseId(loginUser, requestedWarehouseId);
 
-        List<TaskImportRow> rows = parseRows(input);
-        ValidationResult result = validateRows(warehouseId, rows, true);
+        List<TaskImportRow> importRows = parseRows(input);
+        ValidationResult validationResult = validateRows(warehouseId, importRows, true);
 
-        if (!result.errors().isEmpty()) {
-            return new TaskImportConfirmResponse(warehouseId, rows.size(), 0, result.errors());
+        if (!validationResult.errors().isEmpty()) {
+            return new TaskImportConfirmResponse(warehouseId, importRows.size(), 0, validationResult.errors());
         }
 
         try {
-            for (ValidatedRow row : result.validRows()) {
+            for (ValidatedRow row : validationResult.validRows()) {
                 Task task = toTask(row, warehouseId, loginUser.getId());
 
                 if (taskMapper.insert(task) != 1 || task.getId() == null) {
@@ -421,7 +421,7 @@ public class TaskImportService {
             throw new BusinessException(ErrorCode.TASK_EXTERNAL_NO_DUPLICATE, e);
         }
 
-        return new TaskImportConfirmResponse(warehouseId, rows.size(), result.validRows().size(), List.of());
+        return new TaskImportConfirmResponse(warehouseId, importRows.size(), validationResult.validRows().size(), List.of());
     }
 
     private Task toTask(ValidatedRow row, long warehouseId, long operatorId) {

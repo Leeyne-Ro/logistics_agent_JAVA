@@ -41,13 +41,13 @@ public class TaskImportController {
             @RequestParam(name = "warehouseId", required = false) Long warehouseId
     ) {
         try (var input = file.getInputStream()) {
-            TaskImportConfirmResponse result = taskImportService.confirm(warehouseId, input);
+            TaskImportConfirmResponse importResult = taskImportService.confirm(warehouseId, input);
 
-            if (!result.errors().isEmpty()) {
-                return ResponseEntity.status(422).body(result);
+            if (!importResult.errors().isEmpty()) {
+                return ResponseEntity.status(422).body(importResult);
             }
 
-            return ResponseEntity.status(HttpStatus.CREATED).body(result);
+            return ResponseEntity.status(HttpStatus.CREATED).body(importResult);
         } catch (IOException e) {
             throw new BusinessException(ErrorCode.TASK_IMPORT_FILE_INVALID, e);
         }

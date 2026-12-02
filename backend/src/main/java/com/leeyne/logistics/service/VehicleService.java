@@ -38,14 +38,14 @@ public class VehicleService {
             throw new BusinessException(ErrorCode.VEHICLE_ID_INVALID);
         }
 
-        VehicleQueryResult result = vehicleMapper.getVehicleDetailById(id);
+        VehicleQueryResult vehicleDetail = vehicleMapper.getVehicleDetailById(id);
 
-        if (result == null) {
+        if (vehicleDetail == null) {
             throw new BusinessException(ErrorCode.VEHICLE_NOT_FOUND);
         }
-        checkVehicleManagementPermission(result.getWarehouseId());
+        checkVehicleManagementPermission(vehicleDetail.getWarehouseId());
 
-        return result;
+        return vehicleDetail;
     }
 
     @Transactional
@@ -90,8 +90,8 @@ public class VehicleService {
         vehicle.setRemark(request.remark());
 
         try {
-            int row = vehicleMapper.insert(vehicle);
-            if (row != 1) {
+            int insertedRows = vehicleMapper.insert(vehicle);
+            if (insertedRows != 1) {
                 throw new IllegalStateException("新增车辆异常");
             }
         } catch (DuplicateKeyException e) {
@@ -139,15 +139,15 @@ public class VehicleService {
         String keyword = plateNumber == null ? null : plateNumber.strip().toUpperCase(Locale.ROOT);
 
         long offset = (page - 1L) * size;
-        long total = vehicleMapper.countByCondition(keyword, queryWarehouseId, enabled);
+        long totalVehicles = vehicleMapper.countByCondition(keyword, queryWarehouseId, enabled);
 
         List<VehicleQueryResult> vehicles = vehicleMapper.selectPage(keyword, queryWarehouseId, enabled, offset, size);
 
-        List<VehicleResponse> records = vehicles.stream().map(VehicleResponse::from).toList();
+        List<VehicleResponse> vehicleRecords = vehicles.stream().map(VehicleResponse::from).toList();
 
-        long totalPages = total / size + (total % size == 0 ? 0 : 1);
+        long totalPages = totalVehicles / size + (totalVehicles % size == 0 ? 0 : 1);
 
-        return new PageResponse<>(records, total, page, size, totalPages);
+        return new PageResponse<>(vehicleRecords, totalVehicles, page, size, totalPages);
     }
 
     @Transactional
@@ -156,14 +156,14 @@ public class VehicleService {
             throw new BusinessException(ErrorCode.VEHICLE_ID_INVALID);
         }
 
-        Vehicle existing = vehicleMapper.getVehicleById(id);
+        Vehicle existingVehicle = vehicleMapper.getVehicleById(id);
 
-        if (existing == null) {
+        if (existingVehicle == null) {
             throw new BusinessException(ErrorCode.VEHICLE_NOT_FOUND);
         }
-        checkVehicleManagementPermission(existing.getWarehouseId());
+        checkVehicleManagementPermission(existingVehicle.getWarehouseId());
 
-        if (!existing.getVersion().equals(request.version())) {
+        if (!existingVehicle.getVersion().equals(request.version())) {
             throw new BusinessException(ErrorCode.DATA_VERSION_CONFLICT);
         }
 
@@ -182,9 +182,9 @@ public class VehicleService {
         vehicle.setVersion(request.version());
 
         try {
-            int rows = vehicleMapper.updateVehicleInfo(vehicle);
+            int updatedRows = vehicleMapper.updateVehicleInfo(vehicle);
 
-            if (rows != 1) {
+            if (updatedRows != 1) {
                 throw new BusinessException(ErrorCode.DATA_VERSION_CONFLICT);
             }
         } catch (DuplicateKeyException e) {
@@ -215,9 +215,9 @@ public class VehicleService {
             return getVehicleDetailById(id);
         }
 
-        int rows = vehicleMapper.updateEnabled(id, request.enabled(), request.version());
+        int updatedRows = vehicleMapper.updateEnabled(id, request.enabled(), request.version());
 
-        if (rows != 1) {
+        if (updatedRows != 1) {
             throw new BusinessException(ErrorCode.DATA_VERSION_CONFLICT);
         }
 

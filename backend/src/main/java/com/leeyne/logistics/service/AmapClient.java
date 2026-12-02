@@ -46,13 +46,13 @@ public class AmapClient {
 
     private void awaitRequestSlot() {
         while (lastRequestFinishedAt != null) {
-            long elapsed = System.nanoTime() - lastRequestFinishedAt;
-            long remaining = REQUEST_INTERVAL_NANOS - elapsed;
+            long elapsedNanos = System.nanoTime() - lastRequestFinishedAt;
+            long waitNanos = REQUEST_INTERVAL_NANOS - elapsedNanos;
 
-            if (remaining <= 0) return;
+            if (waitNanos <= 0) return;
 
             try {
-                Thread.sleep(Duration.ofNanos(remaining));
+                Thread.sleep(Duration.ofNanos(waitNanos));
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new BusinessException(ErrorCode.PLANNING_ROAD_DATA_UNAVAILABLE);
@@ -66,11 +66,11 @@ public class AmapClient {
         }
 
         CacheKey cacheKey = new CacheKey(path, Map.copyOf(parameters));
-        CacheEntry cached = cache.get(cacheKey);
+        CacheEntry cachedResponse = cache.get(cacheKey);
 
-        if (cached != null) {
-            if (System.nanoTime() - cached.storedAt() < CACHE_TTL_NANOS) {
-                return cached.response();
+        if (cachedResponse != null) {
+            if (System.nanoTime() - cachedResponse.storedAt() < CACHE_TTL_NANOS) {
+                return cachedResponse.response();
             }
             cache.remove(cacheKey);
         }
@@ -79,7 +79,7 @@ public class AmapClient {
             awaitRequestSlot();
 
             try {
-                String response = client.get()
+                String responseJson = client.get()
                         .uri(builder -> {
                             builder.path(path);
                             cacheKey.parameters().forEach((name, value) -> builder.queryParam(name, value));
@@ -88,37 +88,37 @@ public class AmapClient {
                         .retrieve()
                         .body(String.class);
 
-                if (response == null || response.isBlank()) {
+                if (responseJson == null || responseJson.isBlank()) {
                     throw new BusinessException(ErrorCode.PLANNING_ROAD_DATA_UNAVAILABLE);
                 }
 
-                JsonNode body = objectMapper.readTree(response);
-                if ("1".equals(body.path("status").asText())) {
-                    boolean cacheable = true;
+                JsonNode responseBody = objectMapper.readTree(responseJson);
+                if ("1".equals(responseBody.path("status").asText())) {
+                    boolean canCacheResponse = true;
 
                     // 批量距离查询可能整体成功，但其中某条路段失败。
-                    if (body.has("results")) {
-                        JsonNode results = body.path("results");
-                        cacheable = results.isArray() && !results.isEmpty();
+                    if (responseBody.has("results")) {
+                        JsonNode distanceResults = responseBody.path("results");
+                        canCacheResponse = distanceResults.isArray() && !distanceResults.isEmpty();
 
-                        for (JsonNode item : results) {
-                            if (item.hasNonNull("code")) {
-                                cacheable = false;
+                        for (JsonNode distanceResult : distanceResults) {
+                            if (distanceResult.hasNonNull("code")) {
+                                canCacheResponse = false;
                                 break;
                             }
                         }
                     }
 
-                    if (cacheable) {
+                    if (canCacheResponse) {
                         if (cache.size() >= MAX_CACHE_ENTRIES) {
                             cache.remove(cache.keySet().iterator().next());
                         }
-                        cache.put(cacheKey, new CacheEntry(response, System.nanoTime()));
+                        cache.put(cacheKey, new CacheEntry(responseJson, System.nanoTime()));
                     }
-                    return response;
+                    return responseJson;
                 }
 
-                String infoCode = body.path("infocode").asText();
+                String infoCode = responseBody.path("infocode").asText();
                 if (!"10021".equals(infoCode)) {
                     throw new BusinessException(ErrorCode.PLANNING_ROAD_DATA_UNAVAILABLE);
                 }

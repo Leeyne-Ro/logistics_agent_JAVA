@@ -83,9 +83,9 @@ public class StoreService {
         store.setRemark(request.remark());
 
         try {
-            int rows = storeMapper.insert(store);
+            int insertedRows = storeMapper.insert(store);
 
-            if (rows != 1) {
+            if (insertedRows != 1) {
                 throw new IllegalStateException("新增门店影响行数异常");
             }
         } catch (DuplicateKeyException e) {
@@ -109,21 +109,21 @@ public class StoreService {
         String keyword = name == null ? null : name.strip();
         long offset = (page - 1L) * size;
 
-        long total = storeMapper.countByCondition(keyword, enabled);
+        long totalStores = storeMapper.countByCondition(keyword, enabled);
 
         List<Store> stores = storeMapper.selectPage(keyword, enabled, offset, size);
 
-        List<StoreResponse> records = stores.stream().map(StoreResponse::from).toList();
-        long totalPages = total / size + (total % size == 0 ? 0 : 1);
+        List<StoreResponse> storeRecords = stores.stream().map(StoreResponse::from).toList();
+        long totalPages = totalStores / size + (totalStores % size == 0 ? 0 : 1);
 
-        return new PageResponse<>(records, total, page, size, totalPages);
+        return new PageResponse<>(storeRecords, totalStores, page, size, totalPages);
     }
 
     @Transactional
     public Store updateStore(Long id, StoreUpdateRequest request) {
-        Store existing = getStoreById(id);
+        Store existingStore = getStoreById(id);
 
-        if (!existing.getVersion().equals(request.version())) {
+        if (!existingStore.getVersion().equals(request.version())) {
             throw new BusinessException(ErrorCode.DATA_VERSION_CONFLICT);
         }
 
@@ -149,9 +149,9 @@ public class StoreService {
         store.setVersion(request.version());
 
         try {
-            int rows = storeMapper.updateStoreInfo(store);
+            int updatedRows = storeMapper.updateStoreInfo(store);
 
-            if (rows != 1) {
+            if (updatedRows != 1) {
                 throw new BusinessException(ErrorCode.DATA_VERSION_CONFLICT);
             }
         } catch (DuplicateKeyException e) {
@@ -185,9 +185,9 @@ public class StoreService {
             throw new BusinessException(ErrorCode.STORE_HAS_UNASSIGNED_TASKS);
         }
 
-        int rows = storeMapper.updateEnabled(id, request.enabled(), request.version());
+        int updatedRows = storeMapper.updateEnabled(id, request.enabled(), request.version());
 
-        if (rows != 1) {
+        if (updatedRows != 1) {
             throw new BusinessException(ErrorCode.DATA_VERSION_CONFLICT);
         }
 

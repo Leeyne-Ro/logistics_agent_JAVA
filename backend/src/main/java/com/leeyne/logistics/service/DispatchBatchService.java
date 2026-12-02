@@ -73,15 +73,15 @@ public class DispatchBatchService {
         }
 
         long offset = (page - 1L) * size;
-        long total = dispatchBatchMapper.countByCondition(queryWarehouseId, businessDate, queryStatus);
+        long totalBatches = dispatchBatchMapper.countByCondition(queryWarehouseId, businessDate, queryStatus);
 
-        List<DispatchBatchResponse> records = dispatchBatchMapper
+        List<DispatchBatchResponse> batchRecords = dispatchBatchMapper
                 .selectPage(queryWarehouseId, businessDate, queryStatus, offset, size)
                 .stream()
                 .map(DispatchBatchResponse::from)
                 .toList();
 
-        return new PageResponse<>(records, total, page, size, Math.ceilDiv(total, size));
+        return new PageResponse<>(batchRecords, totalBatches, page, size, Math.ceilDiv(totalBatches, size));
     }
 
     @Transactional(readOnly = true)
@@ -96,10 +96,10 @@ public class DispatchBatchService {
             stopsByRouteId.computeIfAbsent(stop.getRouteId(), routeId -> new ArrayList<>()).add(stop);
         }
 
-        ObjectNode detail = objectMapper.valueToTree(DispatchBatchResponse.from(batch));
-        detail.set("warehouseSnapshot", objectMapper.readTree(batch.getWarehouseSnapshot()));
+        ObjectNode batchDetail = objectMapper.valueToTree(DispatchBatchResponse.from(batch));
+        batchDetail.set("warehouseSnapshot", objectMapper.readTree(batch.getWarehouseSnapshot()));
 
-        var routeDetails = detail.putArray("routes");
+        var routeDetails = batchDetail.putArray("routes");
 
         // 逐条拼接车辆路线
         for (Route route : routes) {
@@ -138,7 +138,7 @@ public class DispatchBatchService {
                 );
             }
         }
-        return detail;
+        return batchDetail;
     }
 
     @Transactional(readOnly = true)
@@ -147,21 +147,21 @@ public class DispatchBatchService {
 
         List<Route> routes = routeMapper.findByBatchId(batchId);
 
-        ObjectNode data = objectMapper.createObjectNode();
-        data.put("batchId", batchId);
-        data.put("source", "unknown");
-        var mapRoutes = data.putArray("routes");
+        ObjectNode mapData = objectMapper.createObjectNode();
+        mapData.put("batchId", batchId);
+        mapData.put("source", "unknown");
+        var mapRoutes = mapData.putArray("routes");
 
         for (Route route : routes) {
-            JsonNode snapshot = objectMapper.readTree(route.getMapSnapshot());
+            JsonNode routeMapSnapshot = objectMapper.readTree(route.getMapSnapshot());
 
             if (mapRoutes.isEmpty()) {
-                data.put("source", snapshot.path("source").asText());
+                mapData.put("source", routeMapSnapshot.path("source").asText());
             }
 
-            mapRoutes.add(snapshot);
+            mapRoutes.add(routeMapSnapshot);
         }
-        return data;
+        return mapData;
     }
 
     private DispatchBatch requireAccessibleBatch(long batchId) {

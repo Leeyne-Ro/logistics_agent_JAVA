@@ -25,17 +25,17 @@ public class DispatchSimulationWorker {
 
     @Scheduled(fixedDelayString = "${app.simulation.poll-delay-ms:5000}")
     public void poll() {
-        var now = simulation.currentUtcTime();
-        long afterId = 0;
+        var simulationTime = simulation.currentUtcTime();
+        long lastBatchId = 0;
         while (true) {
-            var batchIds = simulation.findDueBatchIds(now, afterId, PAGE_SIZE);
+            var batchIds = simulation.findDueBatchIds(simulationTime, lastBatchId, PAGE_SIZE);
             for (long batchId : batchIds) {
                 try {
-                    service.advanceBatch(batchId, now);
+                    service.advanceBatch(batchId, simulationTime);
                 } catch (RuntimeException e) {
                     log.error("Dispatch simulation failed for batch {}", batchId, e);
                 }
-                afterId = batchId;
+                lastBatchId = batchId;
             }
             if (batchIds.size() < PAGE_SIZE) return;
         }

@@ -54,8 +54,8 @@ public class WarehouseService {
         String address = request.address().strip();
 
         // 2. 检查位置是否重复
-        long count = warehouseMapper.countByLocation(address, request.longitude(), request.latitude(), null);
-        if (count > 0) {
+        long duplicateLocationCount = warehouseMapper.countByLocation(address, request.longitude(), request.latitude(), null);
+        if (duplicateLocationCount > 0) {
             throw new BusinessException(ErrorCode.WAREHOUSE_LOCATION_DUPLICATE);
         }
 
@@ -69,8 +69,8 @@ public class WarehouseService {
 
         // 4. 插入，处理并发请求引起的位置重复
         try {
-            int row = warehouseMapper.insert(warehouse);
-            if (row != 1) {
+            int insertedRows = warehouseMapper.insert(warehouse);
+            if (insertedRows != 1) {
                 throw new IllegalStateException("新增仓库异常");
             }
         } catch (DuplicateKeyException e) {
@@ -86,10 +86,10 @@ public class WarehouseService {
     public Warehouse updateWarehouseInfo(Long id, WarehouseUpdateRequest request) {
 
         // 1. 检查仓库是否存在
-        Warehouse existing = getWarehouseById(id);
+        Warehouse existingWarehouse = getWarehouseById(id);
 
         // 2. 检查用户持有的版本是否过期
-        if (!existing.getVersion().equals(request.version())) {
+        if (!existingWarehouse.getVersion().equals(request.version())) {
             throw new BusinessException(ErrorCode.DATA_VERSION_CONFLICT);
         }
 
@@ -98,9 +98,9 @@ public class WarehouseService {
         String address = request.address().strip();
 
         // 4. 检查是否与其他仓库位置重复
-        long count = warehouseMapper.countByLocation(address, request.longitude(), request.latitude(), id);
+        long duplicateLocationCount = warehouseMapper.countByLocation(address, request.longitude(), request.latitude(), id);
 
-        if (count > 0) {
+        if (duplicateLocationCount > 0) {
             throw new BusinessException(ErrorCode.WAREHOUSE_LOCATION_DUPLICATE);
         }
 
@@ -116,9 +116,9 @@ public class WarehouseService {
 
         // 6. 更新，处理并发冲突
         try {
-            int row = warehouseMapper.updateWarehouseInfo(warehouse);
+            int updatedRows = warehouseMapper.updateWarehouseInfo(warehouse);
 
-            if (row != 1) {
+            if (updatedRows != 1) {
                 throw new BusinessException(ErrorCode.DATA_VERSION_CONFLICT);
             }
         } catch (DuplicateKeyException e) {
@@ -147,16 +147,16 @@ public class WarehouseService {
         long offset = (page - 1L) * size;
 
         // 4. 查询总数和当前页
-        long total = warehouseMapper.countByCondition(keyword, enabled);
+        long totalWarehouses = warehouseMapper.countByCondition(keyword, enabled);
         List<Warehouse> warehouses = warehouseMapper.selectPage(keyword, enabled, offset, size);
 
         // 5. 将实体转换为响应DTO
-        List<WarehouseResponse> records = warehouses.stream().map(WarehouseResponse::from).toList();
+        List<WarehouseResponse> warehouseRecords = warehouses.stream().map(WarehouseResponse::from).toList();
 
         // 6. 计算总页数并返回
-        long totalPages = total / size + (total % size == 0 ? 0 : 1);
+        long totalPages = totalWarehouses / size + (totalWarehouses % size == 0 ? 0 : 1);
 
-        return new PageResponse<>(records, total, page, size, totalPages);
+        return new PageResponse<>(warehouseRecords, totalWarehouses, page, size, totalPages);
 
     }
 
@@ -186,11 +186,11 @@ public class WarehouseService {
             throw new BusinessException(ErrorCode.WAREHOUSE_ADMIN_REQUIRED);
         }
 
-        int rows = warehouseMapper.updateEnabled(
+        int updatedRows = warehouseMapper.updateEnabled(
                 id, request.enabled(), request.version()
         );
 
-        if (rows != 1) {
+        if (updatedRows != 1) {
             throw new BusinessException(ErrorCode.DATA_VERSION_CONFLICT);
         }
 

@@ -24,18 +24,18 @@ import TaskForm from './TaskForm.vue'
 const props = defineProps<{ task: DeliveryTask; disabled: boolean }>()
 const emit = defineEmits<{ changed: [message: string]; failed: [message: string]; refresh: [] }>()
 
-const titles = {
+const dialogTitles = {
   details: '配送任务详情',
   edit: '编辑配送任务',
   cancel: '取消配送任务',
   delete: '删除配送任务',
 }
-const mode = ref<keyof typeof titles>('details')
-const open = ref(false)
-const busy = ref(false)
+const mode = ref<keyof typeof dialogTitles>('details')
+const taskDialogOpen = ref(false)
+const submittingTask = ref(false)
 const showReasonError = ref(false)
-const versionConflict = ref(false)
-const reason = ref('')
+const hasVersionConflict = ref(false)
+const cancelReason = ref('')
 const canEdit = computed(
   () => props.task.status === 'pending_ready' || props.task.status === 'ready',
 )
@@ -46,34 +46,34 @@ const cancelledByLabel = computed(() => {
   }
   return cancelledByUsername || cancelledByName || '—'
 })
-const invalidReason = computed(() => showReasonError.value && !reason.value.trim())
+const invalidReason = computed(() => showReasonError.value && !cancelReason.value.trim())
 
-function showMode(next: keyof typeof titles) {
+function showMode(next: keyof typeof dialogTitles) {
   mode.value = next
   showReasonError.value = false
-  versionConflict.value = false
-  reason.value = ''
+  hasVersionConflict.value = false
+  cancelReason.value = ''
 }
 
 function setOpen(next: boolean) {
-  if (busy.value) return
+  if (submittingTask.value) return
   if (next) showMode('details')
-  open.value = next
+  taskDialogOpen.value = next
 }
 
 async function runAction(action: () => Promise<unknown>, success: string, fallback: string) {
-  if (busy.value || versionConflict.value) return
-  busy.value = true
+  if (submittingTask.value || hasVersionConflict.value) return
+  submittingTask.value = true
 
   try {
     await action()
-    open.value = false
+    taskDialogOpen.value = false
     emit('changed', success)
   } catch (error) {
     emit('failed', errorMessage(error, fallback))
-    versionConflict.value = error instanceof ApiError && error.code === 'DATA_VERSION_CONFLICT'
+    hasVersionConflict.value = error instanceof ApiError && error.code === 'DATA_VERSION_CONFLICT'
   } finally {
-    busy.value = false
+    submittingTask.value = false
   }
 }
 
@@ -88,7 +88,7 @@ function confirmReady() {
 }
 
 function confirmCancel() {
-  const cancellationReason = reason.value.trim()
+  const cancellationReason = cancelReason.value.trim()
   if (!cancellationReason) {
     showReasonError.value = true
     return
@@ -107,13 +107,13 @@ function confirmDelete() {
 }
 
 function refreshTask() {
-  open.value = false
+  taskDialogOpen.value = false
   emit('refresh')
 }
 </script>
 
 <template>
-  <Dialog :open="open" @update:open="setOpen">
+  <Dialog :open="taskDialogOpen" @update:open="setOpen">
     <DialogTrigger as-child>
       <Button
         variant="outline"
@@ -127,15 +127,15 @@ function refreshTask() {
 
     <DialogContent class="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
       <DialogHeader class="pe-8">
-        <DialogTitle>{{ t(titles[mode]) }}</DialogTitle>
+        <DialogTitle>{{ t(dialogTitles[mode]) }}</DialogTitle>
         <DialogDescription>{{ task.displayCode }}</DialogDescription>
       </DialogHeader>
 
       <TaskForm
         v-if="mode === 'edit'"
         :task="task"
-        :busy="busy"
-        :blocked="versionConflict"
+        :busy="submittingTask"
+        :blocked="hasVersionConflict"
         @submit="saveTask"
         @close="showMode('details')"
       />
@@ -186,22 +186,34 @@ function refreshTask() {
           </template>
         </dl>
 
-        <DialogFooter v-if="!versionConflict && (canEdit || task.deletable)" class="flex-wrap">
-          <Button v-if="canEdit" variant="outline" :disabled="busy" @click="showMode('edit')">{{
-            t('编辑')
-          }}</Button>
-          <Button v-if="canEdit" variant="outline" :disabled="busy" @click="showMode('cancel')">{{
-            t('取消任务')
-          }}</Button>
+        <DialogFooter v-if="!hasVersionConflict && (canEdit || task.deletable)" class="flex-wrap">
+          <Button
+            v-if="canEdit"
+            variant="outline"
+            :disabled="submittingTask"
+            @click="showMode('edit')"
+            >{{ t('编辑') }}</Button
+          >
+          <Button
+            v-if="canEdit"
+            variant="outline"
+            :disabled="submittingTask"
+            @click="showMode('cancel')"
+            >{{ t('取消任务') }}</Button
+          >
           <Button
             v-if="task.deletable"
             variant="destructive"
-            :disabled="busy"
+            :disabled="submittingTask"
             @click="showMode('delete')"
             >{{ t('删除') }}</Button
           >
-          <Button v-if="task.status === 'pending_ready'" :disabled="busy" @click="confirmReady">
-            {{ busy ? t('提交中…') : t('确认备齐') }}
+          <Button
+            v-if="task.status === 'pending_ready'"
+            :disabled="submittingTask"
+            @click="confirmReady"
+          >
+            {{ submittingTask ? t('提交中…') : t('确认备齐') }}
           </Button>
         </DialogFooter>
       </template>
@@ -215,10 +227,10 @@ function refreshTask() {
           <FieldLabel for="task-cancel-reason">{{ t('取消原因') }}</FieldLabel>
           <Textarea
             id="task-cancel-reason"
-            v-model="reason"
+            v-model="cancelReason"
             required
             maxlength="200"
-            :disabled="busy"
+            :disabled="submittingTask"
             :aria-invalid="invalidReason || undefined"
             :aria-describedby="invalidReason ? 'task-cancel-reason-error' : undefined"
           />
@@ -228,17 +240,19 @@ function refreshTask() {
         </Field>
         <p v-else>{{ t('确认永久删除这条配送任务？') }}</p>
 
-        <DialogFooter v-if="!versionConflict">
-          <Button variant="outline" :disabled="busy" @click="showMode('details')">{{
+        <DialogFooter v-if="!hasVersionConflict">
+          <Button variant="outline" :disabled="submittingTask" @click="showMode('details')">{{
             t('返回')
           }}</Button>
-          <Button type="submit" variant="destructive" :disabled="busy">
-            {{ busy ? t('提交中…') : mode === 'cancel' ? t('确认取消任务') : t('确认删除') }}
+          <Button type="submit" variant="destructive" :disabled="submittingTask">
+            {{
+              submittingTask ? t('提交中…') : mode === 'cancel' ? t('确认取消任务') : t('确认删除')
+            }}
           </Button>
         </DialogFooter>
       </form>
 
-      <div v-if="versionConflict" class="space-y-2">
+      <div v-if="hasVersionConflict" class="space-y-2">
         <FeedbackNotice :message="t('任务已更新，请刷新列表后再操作。')" />
         <Button variant="outline" @click="refreshTask">{{ t('刷新任务列表') }}</Button>
       </div>

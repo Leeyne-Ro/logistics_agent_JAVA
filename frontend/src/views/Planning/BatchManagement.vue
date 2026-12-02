@@ -50,7 +50,7 @@ import { XIcon } from '@/icons/layout'
 import { formatTaskDateTime } from '@/utils/taskTime'
 import { batchListQuery } from '@/utils/batchNavigation'
 
-const labels = {
+const planningStatusLabels = {
   queued: { label: '排队中', color: 'gray' },
   running: { label: '规划中', color: 'info' },
   succeeded: { label: '计算成功', color: 'success' },
@@ -67,17 +67,17 @@ const batchTotalPages = ref(0)
 const batchTotal = ref(0)
 const batchLoading = ref(false)
 const batchError = ref('')
-const systemAdmin = computed(() => currentUser.value?.role === 'system_admin')
+const isSystemAdmin = computed(() => currentUser.value?.role === 'system_admin')
 const warehouses = ref<Warehouse[]>([])
 const warehouseError = ref('')
-const warehouseLoading = ref(false)
+const loadingWarehouses = ref(false)
 const warehouseController = new AbortController()
-const defaults = { warehouse: 'all', businessDate: '', status: 'all' as BatchStatus | 'all' }
-const filters = reactive({ ...defaults })
-const appliedFilters = ref({ ...defaults })
+const defaultFilters = { warehouse: 'all', businessDate: '', status: 'all' as BatchStatus | 'all' }
+const filters = reactive({ ...defaultFilters })
+const appliedFilters = ref({ ...defaultFilters })
 let batchRequest: AbortController | undefined
 
-async function fetchBatches(targetPage: number, requested: typeof defaults) {
+async function fetchBatches(targetPage: number, requested: typeof defaultFilters) {
   batchRequest?.abort()
   const controller = new AbortController()
   batchRequest = controller
@@ -122,7 +122,9 @@ function readListLocation() {
   return {
     page: /^[1-9]\d{0,8}$/.test(query.page ?? '') ? Number(query.page) : 1,
     warehouse:
-      systemAdmin.value && /^[1-9]\d*$/.test(query.warehouseId ?? '') ? query.warehouseId! : 'all',
+      isSystemAdmin.value && /^[1-9]\d*$/.test(query.warehouseId ?? '')
+        ? query.warehouseId!
+        : 'all',
     businessDate: /^\d{4}-\d{2}-\d{2}$/.test(query.businessDate ?? '') ? query.businessDate! : '',
     status:
       query.status && Object.prototype.hasOwnProperty.call(batchStatuses, query.status)
@@ -161,12 +163,12 @@ function search() {
   void loadBatches(1, { ...filters })
 }
 function reset() {
-  Object.assign(filters, defaults)
+  Object.assign(filters, defaultFilters)
   search()
 }
 async function loadWarehouses() {
-  if (!systemAdmin.value || warehouseLoading.value) return
-  warehouseLoading.value = true
+  if (!isSystemAdmin.value || loadingWarehouses.value) return
+  loadingWarehouses.value = true
   warehouseError.value = ''
   try {
     warehouses.value = await listAllWarehouses(warehouseController.signal)
@@ -174,7 +176,7 @@ async function loadWarehouses() {
     if (!warehouseController.signal.aborted)
       warehouseError.value = errorMessage(error, t('无法加载仓库选项。'))
   } finally {
-    warehouseLoading.value = false
+    loadingWarehouses.value = false
   }
 }
 onMounted(loadWarehouses)
@@ -184,71 +186,71 @@ onUnmounted(() => {
 })
 watch(locale, loadWarehouses)
 
-const open = ref(route.query.records === '1')
-const records = ref<PlanningJob[]>([])
-const page = ref(1)
-const totalPages = ref(0)
-const total = ref(0)
-const loading = ref(false)
-const loadError = ref('')
-let request: AbortController | undefined
-let timer: ReturnType<typeof setTimeout> | undefined
+const planningHistoryOpen = ref(route.query.records === '1')
+const planningJobs = ref<PlanningJob[]>([])
+const planningPage = ref(1)
+const planningTotalPages = ref(0)
+const planningTotal = ref(0)
+const loadingPlanningJobs = ref(false)
+const planningLoadError = ref('')
+let planningRequest: AbortController | undefined
+let planningPollTimer: ReturnType<typeof setTimeout> | undefined
 
-function stopRefresh() {
-  clearTimeout(timer)
-  request?.abort()
-  request = undefined
+function stopPlanningPolling() {
+  clearTimeout(planningPollTimer)
+  planningRequest?.abort()
+  planningRequest = undefined
 }
 
-async function load(targetPage = page.value, background = false) {
-  stopRefresh()
+async function loadPlanningJobs(targetPage = planningPage.value, background = false) {
+  stopPlanningPolling()
   const current = new AbortController()
-  request = current
-  loading.value = !background
-  loadError.value = ''
+  planningRequest = current
+  loadingPlanningJobs.value = !background
+  planningLoadError.value = ''
   try {
     const result = await listPlanningJobs(targetPage, current.signal)
     if (current.signal.aborted) return
-    records.value = result.records
-    totalPages.value = result.totalPages
-    total.value = result.total
-    page.value = targetPage
+    planningJobs.value = result.records
+    planningTotalPages.value = result.totalPages
+    planningTotal.value = result.total
+    planningPage.value = targetPage
 
     if (
-      open.value &&
-      records.value.some(({ status }) => status === 'queued' || status === 'running')
+      planningHistoryOpen.value &&
+      planningJobs.value.some(({ status }) => status === 'queued' || status === 'running')
     ) {
-      timer = setTimeout(() => void load(targetPage, true), 3000)
+      planningPollTimer = setTimeout(() => void loadPlanningJobs(targetPage, true), 3000)
     }
   } catch (error) {
     if (!current.signal.aborted) {
-      records.value = []
-      total.value = 0
-      totalPages.value = 0
-      loadError.value = errorMessage(error, t('无法加载规划记录。'))
+      planningJobs.value = []
+      planningTotal.value = 0
+      planningTotalPages.value = 0
+      planningLoadError.value = errorMessage(error, t('无法加载规划记录。'))
     }
   } finally {
-    if (request === current) loading.value = false
+    if (planningRequest === current) loadingPlanningJobs.value = false
   }
 }
 
 watch(
-  open,
+  planningHistoryOpen,
   (visible) => {
-    if (visible) void load(1)
-    else stopRefresh()
+    if (visible) void loadPlanningJobs(1)
+    else stopPlanningPolling()
   },
   { immediate: true },
 )
 watch(locale, () => {
-  if (open.value) void load(page.value)
+  if (planningHistoryOpen.value) void loadPlanningJobs(planningPage.value)
 })
-onUnmounted(stopRefresh)
+onUnmounted(stopPlanningPolling)
 </script>
 
 <template>
   <AdminLayout>
-    <Dialog v-model:open="open">
+    <Dialog v-model:open="planningHistoryOpen">
       <PageBreadcrumb :page-title="t('批次管理')" />
       <ComponentCard :title="t('配送批次')">
         <template #header-actions>
@@ -257,9 +259,9 @@ onUnmounted(stopRefresh)
           >
         </template>
         <form class="flex flex-wrap items-end gap-3" @submit.prevent="search">
-          <Field v-if="systemAdmin" class="w-full sm:w-48">
+          <Field v-if="isSystemAdmin" class="w-full sm:w-48">
             <FieldLabel for="batch-warehouse">{{ t('发出仓库') }}</FieldLabel>
-            <Select v-model="filters.warehouse" :disabled="batchLoading || warehouseLoading">
+            <Select v-model="filters.warehouse" :disabled="batchLoading || loadingWarehouses">
               <SelectTrigger id="batch-warehouse"
                 ><SelectValue>{{
                   filters.warehouse === 'all'
@@ -407,7 +409,11 @@ onUnmounted(stopRefresh)
           <DialogTitle>{{ t('规划记录') }}</DialogTitle>
           <DialogDescription class="sr-only">{{ t('规划记录') }}</DialogDescription>
           <div class="flex items-center gap-2">
-            <Button variant="outline" size="sm" :disabled="loading" @click="load()"
+            <Button
+              variant="outline"
+              size="sm"
+              :disabled="loadingPlanningJobs"
+              @click="loadPlanningJobs()"
               >{{ t('刷新') }}
             </Button>
             <DialogClose as-child>
@@ -418,12 +424,20 @@ onUnmounted(stopRefresh)
           </div>
         </DialogHeader>
 
-        <FeedbackNotice v-if="loadError" variant="destructive" :message="loadError" />
-        <p v-if="loading" role="status" class="text-sm text-gray-500 dark:text-gray-400">
+        <FeedbackNotice
+          v-if="planningLoadError"
+          variant="destructive"
+          :message="planningLoadError"
+        />
+        <p
+          v-if="loadingPlanningJobs"
+          role="status"
+          class="text-sm text-gray-500 dark:text-gray-400"
+        >
           {{ t('正在加载…') }}
         </p>
 
-        <div :class="listTableClasses.container" :aria-busy="loading">
+        <div :class="listTableClasses.container" :aria-busy="loadingPlanningJobs">
           <Table :class="listTableClasses.table">
             <TableHeader :class="listTableClasses.header">
               <TableRow class="whitespace-nowrap">
@@ -454,8 +468,12 @@ onUnmounted(stopRefresh)
               </TableRow>
             </TableHeader>
             <TableBody :class="listTableClasses.body">
-              <EmptyTableRow v-if="!records.length" :colspan="8" :loading="loading" />
-              <TableRow v-for="job in records" :key="job.jobId">
+              <EmptyTableRow
+                v-if="!planningJobs.length"
+                :colspan="8"
+                :loading="loadingPlanningJobs"
+              />
+              <TableRow v-for="job in planningJobs" :key="job.jobId">
                 <TableCell :class="listTableClasses.cell" class="font-medium whitespace-nowrap"
                   >#{{ job.jobId }}
                 </TableCell>
@@ -469,8 +487,8 @@ onUnmounted(stopRefresh)
                 </TableCell>
                 <TableCell :class="listTableClasses.cell">{{ job.taskCount }}</TableCell>
                 <TableCell :class="listTableClasses.cell">
-                  <Badge :color="labels[job.status].color" size="sm"
-                    >{{ t(labels[job.status].label) }}
+                  <Badge :color="planningStatusLabels[job.status].color" size="sm"
+                    >{{ t(planningStatusLabels[job.status].label) }}
                   </Badge>
                 </TableCell>
                 <TableCell :class="listTableClasses.cell">
@@ -496,14 +514,14 @@ onUnmounted(stopRefresh)
         </div>
 
         <div
-          v-if="records.length && !loadError"
+          v-if="planningJobs.length && !planningLoadError"
           class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2"
         >
           <p class="text-sm text-gray-500 dark:text-gray-400">
-            {{ t('共') }} {{ total }} {{ t('条记录') }}
+            {{ t('共') }} {{ planningTotal }} {{ t('条记录') }}
           </p>
           <Pagination
-            v-if="totalPages > 1"
+            v-if="planningTotalPages > 1"
             class="m-0 ms-auto w-auto"
             :aria-label="t('规划记录分页')"
           >
@@ -512,21 +530,21 @@ onUnmounted(stopRefresh)
                 <Button
                   variant="outline"
                   size="sm"
-                  :disabled="loading || page <= 1"
-                  @click="load(page - 1)"
+                  :disabled="loadingPlanningJobs || planningPage <= 1"
+                  @click="loadPlanningJobs(planningPage - 1)"
                 >
                   {{ t('上一页') }}
                 </Button>
               </PaginationItem>
               <PaginationItem class="text-sm text-gray-500 dark:text-gray-400">
-                {{ t('第') }} {{ page }} / {{ totalPages }} {{ t('页') }}
+                {{ t('第') }} {{ planningPage }} / {{ planningTotalPages }} {{ t('页') }}
               </PaginationItem>
               <PaginationItem>
                 <Button
                   variant="outline"
                   size="sm"
-                  :disabled="loading || page >= totalPages"
-                  @click="load(page + 1)"
+                  :disabled="loadingPlanningJobs || planningPage >= planningTotalPages"
+                  @click="loadPlanningJobs(planningPage + 1)"
                 >
                   {{ t('下一页') }}
                 </Button>

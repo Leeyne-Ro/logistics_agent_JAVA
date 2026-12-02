@@ -40,7 +40,7 @@ const form = reactive({
   role: '' as Role | '',
   warehouseId: '',
 })
-const submitted = ref(false)
+const hasSubmitted = ref(false)
 const record = computed(
   () =>
     props.account && {
@@ -49,8 +49,8 @@ const record = computed(
       enabled: props.account.enabled,
     },
 )
-const self = computed(() => !!props.account && props.account.id === currentUser.value?.id)
-const selectWarehouse = computed(
+const isCurrentUser = computed(() => !!props.account && props.account.id === currentUser.value?.id)
+const showWarehousePicker = computed(
   () =>
     !props.account &&
     currentUser.value?.role === 'system_admin' &&
@@ -62,19 +62,19 @@ const warehouseLabel = computed(() => {
   if (form.role === 'system_admin') return '—'
   return currentUser.value?.warehouseName || '—'
 })
-const errors = computed(() => {
-  if (!submitted.value) return {}
+const fieldErrors = computed(() => {
+  if (!hasSubmitted.value) return {}
   return {
     username: !form.username.trim() ? t('请输入用户名。') : undefined,
     name: !form.name.trim() ? t('请输入姓名。') : undefined,
     phone: !form.phone.trim() ? t('请输入手机号。') : undefined,
     role: !props.account && !form.role ? t('请选择角色。') : undefined,
-    warehouse: selectWarehouse.value && !form.warehouseId ? t('请选择所属仓库。') : undefined,
+    warehouse: showWarehousePicker.value && !form.warehouseId ? t('请选择所属仓库。') : undefined,
   }
 })
-const passwordAction = computed(() => {
+const resetPasswordAction = computed(() => {
   const account = props.account
-  if (!account || self.value) return undefined
+  if (!account || isCurrentUser.value) return undefined
   return {
     label: '重置密码',
     confirmation: t`确认将「${account.username}」的密码重置为初始密码？该用户需要重新登录。`,
@@ -91,12 +91,12 @@ function resetForm() {
     role: '',
     warehouseId: '',
   })
-  submitted.value = false
+  hasSubmitted.value = false
 }
 
 async function save() {
-  submitted.value = true
-  if (Object.values(errors.value).some(Boolean)) return false
+  hasSubmitted.value = true
+  if (Object.values(fieldErrors.value).some(Boolean)) return false
 
   const values = {
     username: form.username.trim(),
@@ -110,7 +110,7 @@ async function save() {
     await createUser({
       ...values,
       role: form.role,
-      ...(selectWarehouse.value ? { warehouseId: Number(form.warehouseId) } : {}),
+      ...(showWarehousePicker.value ? { warehouseId: Number(form.warehouseId) } : {}),
     })
   } else {
     return false
@@ -120,7 +120,7 @@ async function save() {
 }
 
 async function changeStatus(enabled: boolean) {
-  if (props.account && !self.value) await setUserEnabled(props.account, enabled)
+  if (props.account && !isCurrentUser.value) await setUserEnabled(props.account, enabled)
 }
 </script>
 
@@ -129,8 +129,8 @@ async function changeStatus(enabled: boolean) {
     :label="t('用户')"
     :description="t('填写账号资料。新账号使用系统初始密码。')"
     :record="record"
-    :disable-status-change="self"
-    :extra-action="passwordAction"
+    :disable-status-change="isCurrentUser"
+    :extra-action="resetPasswordAction"
     :disabled="disabled"
     :save="save"
     :change-status="changeStatus"
@@ -149,15 +149,19 @@ async function changeStatus(enabled: boolean) {
           autocomplete="off"
           required
           :disabled="busy"
-          :aria-invalid="!!errors.username || undefined"
+          :aria-invalid="!!fieldErrors.username || undefined"
           :aria-describedby="
-            errors.username ? 'user-username-error' : self ? 'user-username-hint' : undefined
+            fieldErrors.username
+              ? 'user-username-error'
+              : isCurrentUser
+                ? 'user-username-hint'
+                : undefined
           "
         />
-        <FieldError v-if="errors.username" id="user-username-error" class="text-xs">{{
-          errors.username
+        <FieldError v-if="fieldErrors.username" id="user-username-error" class="text-xs">{{
+          fieldErrors.username
         }}</FieldError>
-        <FieldDescription v-else-if="self" id="user-username-hint">{{
+        <FieldDescription v-else-if="isCurrentUser" id="user-username-hint">{{
           t('修改自己的用户名后需要重新登录。')
         }}</FieldDescription>
       </Field>
@@ -171,11 +175,11 @@ async function changeStatus(enabled: boolean) {
             maxlength="24"
             required
             :disabled="busy"
-            :aria-invalid="!!errors.name || undefined"
-            :aria-describedby="errors.name ? 'user-name-error' : undefined"
+            :aria-invalid="!!fieldErrors.name || undefined"
+            :aria-describedby="fieldErrors.name ? 'user-name-error' : undefined"
           />
-          <FieldError v-if="errors.name" id="user-name-error" class="text-xs">{{
-            errors.name
+          <FieldError v-if="fieldErrors.name" id="user-name-error" class="text-xs">{{
+            fieldErrors.name
           }}</FieldError>
         </Field>
         <Field>
@@ -187,11 +191,11 @@ async function changeStatus(enabled: boolean) {
             maxlength="11"
             required
             :disabled="busy"
-            :aria-invalid="!!errors.phone || undefined"
-            :aria-describedby="errors.phone ? 'user-phone-error' : undefined"
+            :aria-invalid="!!fieldErrors.phone || undefined"
+            :aria-describedby="fieldErrors.phone ? 'user-phone-error' : undefined"
           />
-          <FieldError v-if="errors.phone" id="user-phone-error" class="text-xs">{{
-            errors.phone
+          <FieldError v-if="fieldErrors.phone" id="user-phone-error" class="text-xs">{{
+            fieldErrors.phone
           }}</FieldError>
         </Field>
       </div>
@@ -201,8 +205,8 @@ async function changeStatus(enabled: boolean) {
         <Select v-model="form.role" :disabled="busy">
           <SelectTrigger
             id="user-role"
-            :aria-invalid="!!errors.role || undefined"
-            :aria-describedby="errors.role ? 'user-role-error' : undefined"
+            :aria-invalid="!!fieldErrors.role || undefined"
+            :aria-describedby="fieldErrors.role ? 'user-role-error' : undefined"
           >
             <SelectValue :placeholder="t('请选择角色')" />
           </SelectTrigger>
@@ -212,8 +216,8 @@ async function changeStatus(enabled: boolean) {
             }}</SelectItem>
           </SelectContent>
         </Select>
-        <FieldError v-if="errors.role" id="user-role-error" class="text-xs">{{
-          errors.role
+        <FieldError v-if="fieldErrors.role" id="user-role-error" class="text-xs">{{
+          fieldErrors.role
         }}</FieldError>
       </Field>
       <div v-else>
@@ -221,13 +225,13 @@ async function changeStatus(enabled: boolean) {
         <p>{{ t(roleLabels[account.role]) }}</p>
       </div>
 
-      <Field v-if="selectWarehouse">
+      <Field v-if="showWarehousePicker">
         <FieldLabel for="user-warehouse">{{ t('所属仓库') }}</FieldLabel>
         <Select v-model="form.warehouseId" :disabled="busy || !warehouses?.length">
           <SelectTrigger
             id="user-warehouse"
-            :aria-invalid="!!errors.warehouse || undefined"
-            :aria-describedby="errors.warehouse ? 'user-warehouse-error' : undefined"
+            :aria-invalid="!!fieldErrors.warehouse || undefined"
+            :aria-describedby="fieldErrors.warehouse ? 'user-warehouse-error' : undefined"
           >
             <SelectValue
               :placeholder="warehouses?.length ? t('请选择所属仓库') : t('暂无可选仓库')"
@@ -244,8 +248,8 @@ async function changeStatus(enabled: boolean) {
             </SelectItem>
           </SelectContent>
         </Select>
-        <FieldError v-if="errors.warehouse" id="user-warehouse-error" class="text-xs">{{
-          errors.warehouse
+        <FieldError v-if="fieldErrors.warehouse" id="user-warehouse-error" class="text-xs">{{
+          fieldErrors.warehouse
         }}</FieldError>
       </Field>
       <div v-else-if="account || form.role">

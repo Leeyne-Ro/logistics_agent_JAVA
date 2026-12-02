@@ -32,34 +32,34 @@ import { showNotice } from '@/composables/useNotices'
 
 const route = useRoute()
 const router = useRouter()
-const result = ref<PlanningResult | null>(null)
+const planningResult = ref<PlanningResult | null>(null)
 const loadError = ref('')
 const loading = ref(false)
 const deleting = ref(false)
-const refresh = ref(0)
+const reloadKey = ref(0)
 const jobId = computed(() => Number(route.params.jobId))
-const unassignedTasks = computed(() => result.value?.unassignedTasks ?? [])
-const assignedCount = computed(
-  () => result.value?.routes.reduce((count, route) => count + route.stops.length, 0) ?? 0,
+const unassignedTasks = computed(() => planningResult.value?.unassignedTasks ?? [])
+const assignedTaskCount = computed(
+  () => planningResult.value?.routes.reduce((count, route) => count + route.stops.length, 0) ?? 0,
 )
 const canAdopt = computed(
   () =>
     !loading.value &&
     !deleting.value &&
     !loadError.value &&
-    result.value &&
-    result.value.status !== 'failed' &&
-    assignedCount.value > 0 &&
-    !result.value.adoptedBatchId,
+    planningResult.value &&
+    planningResult.value.status !== 'failed' &&
+    assignedTaskCount.value > 0 &&
+    !planningResult.value.adoptedBatchId,
 )
-const confirmOpen = ref(false)
+const adoptConfirmOpen = ref(false)
 const adopting = ref(false)
 const actionError = ref('')
 let adoptionRequest: AbortController | undefined
 let deletionRequest: AbortController | undefined
 const deleteConfirmOpen = ref(false)
 const canDelete = computed(
-  () => !!result.value && !loading.value && !adopting.value && !deleting.value,
+  () => !!planningResult.value && !loading.value && !adopting.value && !deleting.value,
 )
 const deleteDialogOpen = computed({
   get: () => deleteConfirmOpen.value,
@@ -99,16 +99,16 @@ async function removePlanning() {
     if (deletionRequest === controller) deleting.value = false
   }
 }
-const dialogOpen = computed({
-  get: () => confirmOpen.value,
+const adoptDialogOpen = computed({
+  get: () => adoptConfirmOpen.value,
   set: (open: boolean) => {
-    if (!adopting.value) confirmOpen.value = open
+    if (!adopting.value) adoptConfirmOpen.value = open
   },
 })
 
-function openConfirmation() {
+function openAdoptConfirmation() {
   actionError.value = ''
-  confirmOpen.value = true
+  adoptConfirmOpen.value = true
 }
 
 async function adopt() {
@@ -123,8 +123,8 @@ async function adopt() {
     const adopted = await adoptAndRemovePlanningJob(id, controller.signal)
     if (controller.signal.aborted || id !== jobId.value) return
     adoptionSucceeded = true
-    if (result.value) result.value.adoptedBatchId = adopted.batchId
-    confirmOpen.value = false
+    if (planningResult.value) planningResult.value.adoptedBatchId = adopted.batchId
+    adoptConfirmOpen.value = false
     await router.replace({
       name: 'BatchDetail',
       params: { batchId: adopted.batchId },
@@ -138,7 +138,7 @@ async function adopt() {
     }
   } catch (error) {
     if (!controller.signal.aborted) {
-      confirmOpen.value = false
+      adoptConfirmOpen.value = false
       actionError.value = adoptionSucceeded
         ? t('采用成功，但无法打开配送批次详情。')
         : errorMessage(error, t('采用失败，请重试。'))
@@ -154,23 +154,23 @@ watch(jobId, () => {
   deleting.value = false
   deleteConfirmOpen.value = false
   adopting.value = false
-  confirmOpen.value = false
+  adoptConfirmOpen.value = false
   actionError.value = ''
 })
 watch(
-  [jobId, locale, refresh],
+  [jobId, locale, reloadKey],
   async ([id], previous, onCleanup) => {
     const controller = new AbortController()
     onCleanup(() => controller.abort())
     loading.value = true
     loadError.value = ''
-    if (id !== previous?.[0]) result.value = null
+    if (id !== previous?.[0]) planningResult.value = null
     try {
       const loaded = await getPlanningJobResult(id, controller.signal)
-      if (!controller.signal.aborted) result.value = loaded
+      if (!controller.signal.aborted) planningResult.value = loaded
     } catch (error) {
       if (!controller.signal.aborted) {
-        result.value = null
+        planningResult.value = null
         loadError.value = errorMessage(error, t('无法加载规划结果。'))
       }
     } finally {
@@ -209,42 +209,42 @@ onUnmounted(() => {
         {{ t('正在加载…') }}
       </p>
       <FeedbackNotice
-        v-if="result?.status === 'failed'"
+        v-if="planningResult?.status === 'failed'"
         variant="destructive"
-        :message="result.errorMessage || t('计算失败')"
+        :message="planningResult.errorMessage || t('计算失败')"
       />
       <PlanningRoutes
         :job-id="jobId"
-        :routes="result?.status === 'failed' ? [] : (result?.routes ?? [])"
+        :routes="planningResult?.status === 'failed' ? [] : (planningResult?.routes ?? [])"
         :show-routes="
-          !!result &&
-          result.status !== 'failed' &&
-          result.source === 'amap_driving' &&
-          result.routes.length > 0
+          !!planningResult &&
+          planningResult.status !== 'failed' &&
+          planningResult.source === 'amap_driving' &&
+          planningResult.routes.length > 0
         "
         :none-assigned="
-          !!result &&
-          result.status !== 'failed' &&
-          !result.routes.length &&
-          result.unassignedTaskIds.length > 0
+          !!planningResult &&
+          planningResult.status !== 'failed' &&
+          !planningResult.routes.length &&
+          planningResult.unassignedTaskIds.length > 0
         "
       >
         <template #header-actions>
           <div class="ms-auto flex flex-wrap items-center gap-3">
-            <template v-if="result?.adoptedBatchId">
+            <template v-if="planningResult?.adoptedBatchId">
               <Badge color="success">{{ t('已采用') }}</Badge>
               <Button as-child variant="outline">
                 <RouterLink
                   :to="{
                     name: 'BatchDetail',
-                    params: { batchId: result.adoptedBatchId },
+                    params: { batchId: planningResult.adoptedBatchId },
                     query: batchListQuery(route.query),
                   }"
                   >{{ t('查看配送批次') }}</RouterLink
                 >
               </Button>
             </template>
-            <Button v-else :disabled="!canAdopt || adopting" @click="openConfirmation">
+            <Button v-else :disabled="!canAdopt || adopting" @click="openAdoptConfirmation">
               {{ adopting ? t('正在采用…') : t('确认采用') }}
             </Button>
             <Button variant="destructive" :disabled="!canDelete" @click="openDeleteConfirmation">
@@ -254,7 +254,10 @@ onUnmounted(() => {
         </template>
       </PlanningRoutes>
       <ComponentCard
-        v-if="result && (result.unassignedTaskIds.length > 0 || unassignedTasks.length > 0)"
+        v-if="
+          planningResult &&
+          (planningResult.unassignedTaskIds.length > 0 || unassignedTasks.length > 0)
+        "
         :title="t('未安排任务')"
       >
         <TaskTable
@@ -265,21 +268,23 @@ onUnmounted(() => {
           <template #reason="{ task }">
             <span
               class="block max-w-full truncate"
-              :title="result.unassignedReasons?.[String(task.id)] || t('本次搜索未安排')"
-              >{{ result.unassignedReasons?.[String(task.id)] || t('本次搜索未安排') }}</span
+              :title="planningResult.unassignedReasons?.[String(task.id)] || t('本次搜索未安排')"
+              >{{
+                planningResult.unassignedReasons?.[String(task.id)] || t('本次搜索未安排')
+              }}</span
             >
           </template>
         </TaskTable>
         <FeedbackNotice
           v-if="
-            unassignedTasks.length < result.unassignedTaskIds.length ||
-            (result.status === 'failed' && !unassignedTasks.length)
+            unassignedTasks.length < planningResult.unassignedTaskIds.length ||
+            (planningResult.status === 'failed' && !unassignedTasks.length)
           "
           :message="t('未能读取本次任务清单。')"
         />
       </ComponentCard>
     </div>
-    <Dialog v-model:open="dialogOpen">
+    <Dialog v-model:open="adoptDialogOpen">
       <DialogContent
         :show-close-button="!adopting"
         @escape-key-down="adopting && $event.preventDefault()"
@@ -292,9 +297,9 @@ onUnmounted(() => {
         <dl class="grid grid-cols-3 gap-3 text-center text-sm">
           <div
             v-for="entry in [
-              [t('路线数'), result?.routes.length ?? 0],
-              [t('已安排任务数'), assignedCount],
-              [t('未安排任务数'), result?.unassignedTaskIds.length ?? 0],
+              [t('路线数'), planningResult?.routes.length ?? 0],
+              [t('已安排任务数'), assignedTaskCount],
+              [t('未安排任务数'), planningResult?.unassignedTaskIds.length ?? 0],
             ]"
             :key="entry[0]"
             class="space-y-2"
@@ -306,7 +311,7 @@ onUnmounted(() => {
           </div>
         </dl>
         <DialogFooter>
-          <Button variant="outline" :disabled="adopting" @click="confirmOpen = false">{{
+          <Button variant="outline" :disabled="adopting" @click="adoptConfirmOpen = false">{{
             t('取消')
           }}</Button>
           <Button :disabled="adopting || !canAdopt" @click="adopt">{{

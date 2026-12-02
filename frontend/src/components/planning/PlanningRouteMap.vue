@@ -101,18 +101,18 @@ const props = defineProps<{
   showRoutes: boolean
   taskLabels?: Record<number, string>
 }>()
-const container = ref<HTMLDivElement | null>(null)
+const mapContainer = ref<HTMLDivElement | null>(null)
 const mapRoutes = shallowRef<PlanningMapRoute[]>([])
-const loading = ref(false)
-const routeLoading = ref(false)
-const loadError = ref('')
+const loadingMap = ref(false)
+const loadingRoutes = ref(false)
+const mapLoadError = ref('')
 const notice = ref<OperationNoticeMessage | null>(null)
-const mapReady = ref(false)
-const refresh = ref(0)
+const isMapReady = ref(false)
+const reloadKey = ref(0)
 const routeColors = ['#465fff', '#00845a', '#c65c14', '#9d42ae', '#bc334a', '#177698']
 
 let map: AmapMap | undefined
-let sdk: AmapSdk | undefined
+let amapSdk: AmapSdk | undefined
 
 function markerContent(depot: boolean, number: string, title: string) {
   const content = document.createElement('div')
@@ -160,8 +160,8 @@ function markerContent(depot: boolean, number: string, title: string) {
 }
 
 function drawRoutes() {
-  if (!map || !sdk) return
-  const amap = sdk
+  if (!map || !amapSdk) return
+  const amap = amapSdk
   const overlays: AmapOverlay[] = []
   let depotAdded = false
 
@@ -208,18 +208,18 @@ function drawRoutes() {
 
 onMounted(() => {
   watch(
-    refresh,
+    reloadKey,
     async (_value, _previous, onCleanup) => {
       let cancelled = false
       onCleanup(() => {
         cancelled = true
-        mapReady.value = false
+        isMapReady.value = false
         map?.destroy()
         map = undefined
-        sdk = undefined
+        amapSdk = undefined
       })
-      loading.value = true
-      loadError.value = ''
+      loadingMap.value = true
+      mapLoadError.value = ''
 
       const key = import.meta.env.VITE_AMAP_JS_KEY?.trim()
       const serviceHost = import.meta.env.VITE_AMAP_SECURITY_SERVICE_HOST?.trim()
@@ -233,25 +233,25 @@ onMounted(() => {
           : undefined
 
       if (!key || !security) {
-        loadError.value = t('尚未配置高德地图。')
-        loading.value = false
+        mapLoadError.value = t('尚未配置高德地图。')
+        loadingMap.value = false
         return
       }
 
       try {
         const loadedSdk = await loadAmap(key, security)
-        if (cancelled || !container.value) return
-        sdk = loadedSdk
-        map = new loadedSdk.Map(container.value, {
+        if (cancelled || !mapContainer.value) return
+        amapSdk = loadedSdk
+        map = new loadedSdk.Map(mapContainer.value, {
           center: [119.273854, 26.035858],
           viewMode: '2D',
           zoom: 12,
         })
-        mapReady.value = true
+        isMapReady.value = true
       } catch {
-        if (!cancelled) loadError.value = t('无法加载路线地图。')
+        if (!cancelled) mapLoadError.value = t('无法加载路线地图。')
       } finally {
-        if (!cancelled) loading.value = false
+        if (!cancelled) loadingMap.value = false
       }
     },
     { immediate: true },
@@ -259,19 +259,19 @@ onMounted(() => {
 })
 
 watch(
-  [() => props.jobId, () => props.batchId, () => props.showRoutes, mapReady],
+  [() => props.jobId, () => props.batchId, () => props.showRoutes, isMapReady],
   async ([jobId, batchId, showRoutes, ready], _previous, onCleanup) => {
     const controller = new AbortController()
     onCleanup(() => controller.abort())
     mapRoutes.value = []
     notice.value = null
-    routeLoading.value = false
+    loadingRoutes.value = false
     if (!ready || !showRoutes || (!jobId && !batchId)) {
       map?.clearMap()
       return
     }
 
-    routeLoading.value = true
+    loadingRoutes.value = true
     try {
       const data = batchId
         ? await getDispatchBatchMapData(batchId, controller.signal)
@@ -290,7 +290,7 @@ watch(
         }
       }
     } finally {
-      if (!controller.signal.aborted) routeLoading.value = false
+      if (!controller.signal.aborted) loadingRoutes.value = false
     }
   },
   { immediate: true },
@@ -299,15 +299,19 @@ watch([() => props.selectedVehicle, () => props.taskLabels, locale], drawRoutes)
 </script>
 
 <template>
-  <p v-if="loading || routeLoading" role="status" class="text-sm text-gray-500 dark:text-gray-400">
-    {{ loading ? t('正在加载地图…') : t('正在加载道路路线…') }}
+  <p
+    v-if="loadingMap || loadingRoutes"
+    role="status"
+    class="text-sm text-gray-500 dark:text-gray-400"
+  >
+    {{ loadingMap ? t('正在加载地图…') : t('正在加载道路路线…') }}
   </p>
   <OperationNotice v-model="notice" />
-  <FeedbackNotice v-if="loadError" variant="destructive" :message="loadError" />
+  <FeedbackNotice v-if="mapLoadError" variant="destructive" :message="mapLoadError" />
   <div
-    ref="container"
+    ref="mapContainer"
     class="h-[560px] w-full overflow-hidden rounded-xl sm:h-[600px]"
     :aria-label="t('路线地图')"
-    :aria-busy="loading || routeLoading"
+    :aria-busy="loadingMap || loadingRoutes"
   />
 </template>

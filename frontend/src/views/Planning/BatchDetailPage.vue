@@ -23,12 +23,12 @@ import { batchListQuery } from '@/utils/batchNavigation'
 const route = useRoute()
 const batchId = computed(() => Number(route.params.batchId))
 const batch = ref<BatchDetail | null>(null)
-const routes = computed(() => batch.value?.routes.map(batchRouteForDisplay) ?? [])
+const batchRoutes = computed(() => batch.value?.routes.map(batchRouteForDisplay) ?? [])
 const loading = ref(false)
 const loadError = ref('')
-const refresh = ref(0)
+const reloadKey = ref(0)
 watch(
-  [batchId, locale, refresh],
+  [batchId, locale, reloadKey],
   async ([id], previous, onCleanup) => {
     const controller = new AbortController()
     onCleanup(() => controller.abort())
@@ -97,8 +97,8 @@ watch(
       </ComponentCard>
       <PlanningRoutes
         :batch-id="batchId"
-        :routes="routes"
-        :show-routes="!!batch && routes.length > 0"
+        :routes="batchRoutes"
+        :show-routes="!!batch && batchRoutes.length > 0"
       />
     </div>
   </AdminLayout>

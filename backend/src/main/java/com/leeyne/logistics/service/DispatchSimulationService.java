@@ -35,17 +35,17 @@ public class DispatchSimulationService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public void advanceBatch(long batchId, LocalDateTime now) {
-        DispatchBatch selected = simulation.findBatch(batchId);
-        if (selected == null) return;
+        DispatchBatch selectedBatch = simulation.findBatch(batchId);
+        if (selectedBatch == null) return;
 
-        if (warehouses.getWarehouseByIdForUpdate(selected.getWarehouseId()) == null) {
+        if (warehouses.getWarehouseByIdForUpdate(selectedBatch.getWarehouseId()) == null) {
             throw new IllegalStateException("Simulation warehouse missing for batch " + batchId);
         }
 
         DispatchBatch batch = simulation.lockBatch(batchId);
         if (batch == null || "completed".equals(batch.getStatus())) return;
 
-        if (!selected.getWarehouseId().equals(batch.getWarehouseId())) {
+        if (!selectedBatch.getWarehouseId().equals(batch.getWarehouseId())) {
             throw new IllegalStateException("Simulation warehouse changed for batch " + batchId);
         }
 
@@ -162,14 +162,14 @@ public class DispatchSimulationService {
             LocalDateTime effectiveAt,
             Long taskId
     ) {
-        var details = json.createObjectNode();
+        var eventDetails = json.createObjectNode();
 
-        details.put("mode", "scheduled_simulation");
-        details.put("batchId", batch.getId());
-        details.put("effectiveAt", effectiveAt.atOffset(ZoneOffset.UTC).toString());
+        eventDetails.put("mode", "scheduled_simulation");
+        eventDetails.put("batchId", batch.getId());
+        eventDetails.put("effectiveAt", effectiveAt.atOffset(ZoneOffset.UTC).toString());
 
         if (taskId != null) {
-            details.put("taskId", taskId);
+            eventDetails.put("taskId", taskId);
         }
 
         String entityType = switch (type) {
@@ -184,7 +184,7 @@ public class DispatchSimulationService {
                 entityType,
                 id,
                 type + ":" + id + ":" + event,
-                json.writeValueAsString(details)
+                json.writeValueAsString(eventDetails)
         ), 1);
     }
 
