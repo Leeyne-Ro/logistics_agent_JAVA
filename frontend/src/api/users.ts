@@ -1,4 +1,13 @@
 import { sessionRequest, type Role, type User } from './session'
+import type { PageResponse } from './pagination'
+
+interface UserQuery {
+  page: number
+  keyword: string
+  role?: Role
+  enabled?: boolean
+  warehouseId?: number
+}
 
 export interface UserValues {
   username: string
@@ -6,26 +15,10 @@ export interface UserValues {
   phone: string
 }
 
-export interface ManagedUser extends User, UserValues {
-  displayCode: string
-  enabled: boolean
-  version: number
-}
+export type ManagedUser = User
 
 export function listUsers(
-  {
-    page,
-    keyword,
-    role,
-    enabled,
-    warehouseId,
-  }: {
-    page: number
-    keyword: string
-    role?: Role
-    enabled?: boolean
-    warehouseId?: number
-  },
+  { page, keyword, role, enabled, warehouseId }: UserQuery,
   signal: AbortSignal,
 ) {
   const params = new URLSearchParams({ page: String(page), size: '15' })
@@ -33,12 +26,7 @@ export function listUsers(
   if (role) params.set('role', role)
   if (enabled !== undefined) params.set('enabled', String(enabled))
   if (warehouseId !== undefined) params.set('warehouseId', String(warehouseId))
-  return sessionRequest<{
-    records: ManagedUser[]
-    total: number
-    page: number
-    totalPages: number
-  }>(`/users?${params}`, { signal })
+  return sessionRequest<PageResponse<ManagedUser>>(`/users?${params}`, { signal })
 }
 
 export function createUser(body: UserValues & { role: Role; warehouseId?: number }) {

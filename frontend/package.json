@@ -10,7 +10,9 @@
     "build-only": "vite build",
     "type-check": "vue-tsc --build",
     "lint": "eslint . --fix",
-    "format": "prettier --write src/"
+    "lint:check": "eslint . --max-warnings 0",
+    "format": "prettier --write src/ vite.config.ts eslint.config.ts",
+    "format:check": "prettier --check src/ vite.config.ts eslint.config.ts"
   },
   "dependencies": {
     "@tailwindcss/forms": "^0.5.10",

@@ -20,7 +20,7 @@ export function removeNotice(id: number) {
   activeNotices.value = activeNotices.value.filter((notice) => notice.id !== id)
 }
 
-// Navigation success messages survive the originating page being unmounted.
+// 通知由全局容器承载，跳转页面后仍显示到超时结束。
 export function showNotice(message: NoticeMessage) {
   const id = addNotice(message)
   setTimeout(() => removeNotice(id), 3000)

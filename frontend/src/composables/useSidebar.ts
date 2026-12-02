@@ -1,27 +1,24 @@
-import { ref, computed, onMounted, onUnmounted, provide, inject } from 'vue'
+import { computed, inject, onMounted, onUnmounted, provide, ref } from 'vue'
 import type { ComputedRef, Ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 const SIDEBAR_COOKIE_NAME = 'sidebar_state'
 const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 7
 const SIDEBAR_KEYBOARD_SHORTCUT = 'b'
-// xl breakpoint — matches TailAdmin sidebar's xl:translate-x-0
+// 断点沿用模板的 xl:translate-x-0 设置（1280px）。
 const MOBILE_BREAKPOINT = 1280
 
 export interface SidebarContextType {
-  /** "expanded" | "collapsed" (desktop) */
   state: ComputedRef<'expanded' | 'collapsed'>
   open: Ref<boolean>
   setOpen: (open: boolean) => void
   openMobile: Ref<boolean>
   setOpenMobile: (open: boolean) => void
-  /** viewport is below the xl breakpoint */
   isMobile: Ref<boolean>
   isHovered: Ref<boolean>
   setIsHovered: (isHovered: boolean) => void
   toggleSidebar: () => void
 
-  // Used by the example layouts
   isExpanded: ComputedRef<boolean>
   isMobileOpen: Ref<boolean>
   activeItem: Ref<string | null>
@@ -62,7 +59,6 @@ export function useSidebarProvider(defaultOpen = true) {
 
   const setOpen = (value: boolean) => {
     open.value = value
-    // This sets the cookie to keep the sidebar state.
     document.cookie = `${SIDEBAR_COOKIE_NAME}=${value}; path=/; max-age=${SIDEBAR_COOKIE_MAX_AGE}`
   }
 
@@ -70,7 +66,6 @@ export function useSidebarProvider(defaultOpen = true) {
     openMobile.value = value
   }
 
-  // Helper to toggle the sidebar.
   const toggleSidebar = () => {
     if (isMobile.value) {
       setOpenMobile(!openMobile.value)
@@ -95,7 +90,6 @@ export function useSidebarProvider(defaultOpen = true) {
     openSubmenu.value = openSubmenu.value === item ? null : item
   }
 
-  // Adds a keyboard shortcut to toggle the sidebar.
   const handleKeyDown = (event: KeyboardEvent) => {
     if (event.key === SIDEBAR_KEYBOARD_SHORTCUT && (event.metaKey || event.ctrlKey)) {
       event.preventDefault()
@@ -109,7 +103,6 @@ export function useSidebarProvider(defaultOpen = true) {
     handleResize()
     window.addEventListener('resize', handleResize)
     window.addEventListener('keydown', handleKeyDown)
-    // Close mobile sidebar on route change
     removeAfterEach = router.afterEach(() => {
       openMobile.value = false
     })

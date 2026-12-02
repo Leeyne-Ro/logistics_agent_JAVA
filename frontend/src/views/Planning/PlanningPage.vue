@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { errorMessage } from '@/api/client'
+import { fetchAllPages } from '@/api/pagination'
 import { currentUser } from '@/api/session'
 import { listUsers, type ManagedUser } from '@/api/users'
 import { listVehicles, type Vehicle } from '@/api/vehicles'
@@ -27,50 +28,38 @@ import { ArrowLeftIcon } from '@/icons/layout'
 
 const router = useRouter()
 const controller = new AbortController()
-const savedSelection = window.history.state?.planningSelection as
+const taskSelection = window.history.state?.planningSelection as
   { accountId: number; tasks: DeliveryTask[] } | undefined
-const tasks =
-  savedSelection?.accountId === currentUser.value?.id ? (savedSelection?.tasks ?? []) : []
+const tasks = taskSelection?.accountId === currentUser.value?.id ? (taskSelection?.tasks ?? []) : []
 const warehouseId = tasks[0]?.warehouseId
-const departure = ref(tasks[0] ? `${tasks[0].businessDate}T08:00` : '')
-let rowId = 0
+const departureTime = ref(tasks[0] ? `${tasks[0].businessDate}T08:00` : '')
+let nextVehicleRowId = 0
 
-function newRow() {
-  return { id: ++rowId, vehicle: '', driver: '', latestReturnAt: '' }
+function createVehicleRow() {
+  return { id: ++nextVehicleRowId, vehicle: '', driver: '', latestReturnAt: '' }
 }
 
-const rows = ref([newRow()])
+const vehicleRows = ref([createVehicleRow()])
 const vehicles = ref<Vehicle[]>([])
 const drivers = ref<ManagedUser[]>([])
-const loading = ref(false)
-const saving = ref(false)
-const loadError = ref('')
+const loadingResources = ref(false)
+const submittingPlan = ref(false)
+const resourceLoadError = ref('')
 const submitError = ref('')
-let lastRequest: { signature: string; key: string } | undefined
+let planningSubmission: { signature: string; key: string } | undefined
 
 const canLoadResources = computed(() => currentUser.value?.role !== 'dispatcher')
 
-async function loadOptions<T>(
-  fetchPage: (page: number) => Promise<{ records: T[]; totalPages: number }>,
-) {
-  const records: T[] = []
-  for (let page = 1; ; page++) {
-    const result = await fetchPage(page)
-    records.push(...result.records)
-    if (page >= result.totalPages || !result.records.length) return records
-  }
-}
-
 async function loadResources() {
-  if (!warehouseId || !canLoadResources.value || loading.value) return
-  loading.value = true
-  loadError.value = ''
+  if (!warehouseId || !canLoadResources.value || loadingResources.value) return
+  loadingResources.value = true
+  resourceLoadError.value = ''
   try {
     const [availableVehicles, availableDrivers] = await Promise.all([
-      loadOptions((page) =>
+      fetchAllPages((page) =>
         listVehicles({ page, keyword: '', enabled: true, warehouseId }, controller.signal),
       ),
-      loadOptions((page) =>
+      fetchAllPages((page) =>
         listUsers(
           { page, keyword: '', enabled: true, role: 'driver', warehouseId },
           controller.signal,
@@ -80,9 +69,10 @@ async function loadResources() {
     vehicles.value = availableVehicles
     drivers.value = availableDrivers
   } catch (error) {
-    if (!controller.signal.aborted) loadError.value = errorMessage(error, t('无法加载规划运力。'))
+    if (!controller.signal.aborted)
+      resourceLoadError.value = errorMessage(error, t('无法加载规划运力。'))
   } finally {
-    loading.value = false
+    loadingResources.value = false
   }
 }
 
@@ -90,8 +80,8 @@ function shanghaiDateTime(value: string) {
   return `${value}:00+08:00`
 }
 
-function selectedResources(): PlanningVehicleSelection[] {
-  return rows.value.map((row) => ({
+function buildVehicleSelections(): PlanningVehicleSelection[] {
+  return vehicleRows.value.map((row) => ({
     vehicleId: Number(row.vehicle),
     driverId: Number(row.driver),
     latestReturnAt: shanghaiDateTime(row.latestReturnAt),
@@ -99,16 +89,22 @@ function selectedResources(): PlanningVehicleSelection[] {
 }
 
 async function submit() {
-  if (saving.value || loading.value || loadError.value || !tasks.length || !canLoadResources.value)
+  if (
+    submittingPlan.value ||
+    loadingResources.value ||
+    resourceLoadError.value ||
+    !tasks.length ||
+    !canLoadResources.value
+  )
     return
   submitError.value = ''
-  const plannedDepartureAt = shanghaiDateTime(departure.value)
+  const plannedDepartureAt = shanghaiDateTime(departureTime.value)
   if (!(Date.parse(plannedDepartureAt) > Date.now())) {
     submitError.value = t('计划出发时间必须晚于当前时间。')
     return
   }
 
-  const selection = selectedResources()
+  const selection = buildVehicleSelections()
   if (
     selection.some(
       (item) =>
@@ -123,17 +119,17 @@ async function submit() {
 
   const body = { taskIds: tasks.map((task) => task.id), plannedDepartureAt, vehicles: selection }
   const signature = JSON.stringify(body)
-  if (lastRequest?.signature !== signature) {
-    lastRequest = { signature, key: crypto.randomUUID() }
+  if (planningSubmission?.signature !== signature) {
+    planningSubmission = { signature, key: crypto.randomUUID() }
   }
-  saving.value = true
+  submittingPlan.value = true
   try {
-    await submitPlanningJob({ ...body, requestKey: lastRequest.key }, controller.signal)
+    await submitPlanningJob({ ...body, requestKey: planningSubmission.key }, controller.signal)
     await router.replace({ name: 'Tasks', state: { planningSubmitted: true } })
   } catch (error) {
     if (!controller.signal.aborted) submitError.value = errorMessage(error, t('提交规划失败。'))
   } finally {
-    saving.value = false
+    submittingPlan.value = false
   }
 }
 
@@ -162,15 +158,19 @@ onUnmounted(() => controller.abort())
           variant="destructive"
           :message="t('当前账号暂时无法读取规划运力。')"
         />
-        <FeedbackNotice v-else-if="loadError" variant="destructive" :message="loadError" />
+        <FeedbackNotice
+          v-else-if="resourceLoadError"
+          variant="destructive"
+          :message="resourceLoadError"
+        />
         <div class="flex flex-wrap items-end justify-between gap-3">
           <Field class="w-full sm:max-w-xs">
             <FieldLabel for="planning-departure">{{ t('计划出发时间（北京时间）') }}</FieldLabel>
             <Input
               id="planning-departure"
-              v-model="departure"
+              v-model="departureTime"
               type="datetime-local"
-              :disabled="saving"
+              :disabled="submittingPlan"
               required
             />
           </Field>
@@ -178,16 +178,24 @@ onUnmounted(() => controller.abort())
             <Button
               type="button"
               variant="outline"
-              :disabled="saving || rows.length >= Math.min(vehicles.length, drivers.length)"
-              @click="rows.push(newRow())"
+              :disabled="
+                submittingPlan || vehicleRows.length >= Math.min(vehicles.length, drivers.length)
+              "
+              @click="vehicleRows.push(createVehicleRow())"
             >
               {{ t('添加运力') }}
             </Button>
             <Button
               type="submit"
-              :disabled="loading || saving || !!loadError || !vehicles.length || !drivers.length"
+              :disabled="
+                loadingResources ||
+                submittingPlan ||
+                !!resourceLoadError ||
+                !vehicles.length ||
+                !drivers.length
+              "
             >
-              {{ saving ? t('正在提交…') : t('开始规划') }}
+              {{ submittingPlan ? t('正在提交…') : t('开始规划') }}
             </Button>
           </div>
         </div>
@@ -195,13 +203,16 @@ onUnmounted(() => controller.abort())
         <FeedbackNotice v-if="submitError" variant="destructive" :message="submitError" />
 
         <div
-          v-for="row in rows"
+          v-for="row in vehicleRows"
           :key="row.id"
           class="grid items-end gap-3 sm:grid-cols-[1fr_1fr_1fr_auto]"
         >
           <Field>
             <FieldLabel :for="`planning-vehicle-${row.id}`">{{ t('车辆') }}</FieldLabel>
-            <Select v-model="row.vehicle" :disabled="loading || saving || !canLoadResources">
+            <Select
+              v-model="row.vehicle"
+              :disabled="loadingResources || submittingPlan || !canLoadResources"
+            >
               <SelectTrigger :id="`planning-vehicle-${row.id}`">
                 <SelectValue />
               </SelectTrigger>
@@ -211,7 +222,7 @@ onUnmounted(() => controller.abort())
                   :key="vehicle.id"
                   :value="String(vehicle.id)"
                   :disabled="
-                    rows.some(
+                    vehicleRows.some(
                       (other) => other.id !== row.id && other.vehicle === String(vehicle.id),
                     )
                   "
@@ -223,7 +234,10 @@ onUnmounted(() => controller.abort())
           </Field>
           <Field>
             <FieldLabel :for="`planning-driver-${row.id}`">{{ t('司机') }}</FieldLabel>
-            <Select v-model="row.driver" :disabled="loading || saving || !canLoadResources">
+            <Select
+              v-model="row.driver"
+              :disabled="loadingResources || submittingPlan || !canLoadResources"
+            >
               <SelectTrigger :id="`planning-driver-${row.id}`">
                 <SelectValue />
               </SelectTrigger>
@@ -233,7 +247,9 @@ onUnmounted(() => controller.abort())
                   :key="driver.id"
                   :value="String(driver.id)"
                   :disabled="
-                    rows.some((other) => other.id !== row.id && other.driver === String(driver.id))
+                    vehicleRows.some(
+                      (other) => other.id !== row.id && other.driver === String(driver.id),
+                    )
                   "
                 >
                   {{ driver.name }}
@@ -247,15 +263,15 @@ onUnmounted(() => controller.abort())
               :id="`planning-return-${row.id}`"
               v-model="row.latestReturnAt"
               type="datetime-local"
-              :disabled="saving"
+              :disabled="submittingPlan"
               required
             />
           </Field>
           <Button
             type="button"
             variant="ghost"
-            :disabled="saving || rows.length === 1"
-            @click="rows = rows.filter((item) => item.id !== row.id)"
+            :disabled="submittingPlan || vehicleRows.length === 1"
+            @click="vehicleRows = vehicleRows.filter((item) => item.id !== row.id)"
           >
             {{ t('移除') }}
           </Button>

@@ -10,20 +10,19 @@ import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import AdminLayout from '@/components/layout/AdminLayout.vue'
 import FeedbackNotice from '@/components/common/FeedbackNotice.vue'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { TableCell } from '@/components/ui/table'
 import VehicleDialog from '@/components/vehicles/VehicleDialog.vue'
 
 const columns = ['车辆编号', '车牌号', '所属仓库', '最大载重', '最大容积', '状态', '操作']
-const systemAdmin = computed(() => currentUser.value?.role === 'system_admin')
+const isSystemAdmin = computed(() => currentUser.value?.role === 'system_admin')
 const warehouses = ref<Warehouse[]>([])
-const warehouseLoading = ref(false)
+const loadingWarehouses = ref(false)
 const warehouseError = ref('')
 const controller = new AbortController()
 
 async function loadWarehouses() {
-  if (!systemAdmin.value || warehouseLoading.value) return
-  warehouseLoading.value = true
+  if (!isSystemAdmin.value || loadingWarehouses.value) return
+  loadingWarehouses.value = true
   warehouseError.value = ''
   try {
     warehouses.value = await listAllWarehouses(controller.signal)
@@ -31,7 +30,7 @@ async function loadWarehouses() {
     if (!controller.signal.aborted)
       warehouseError.value = errorMessage(error, t('无法加载仓库选项。'))
   } finally {
-    warehouseLoading.value = false
+    loadingWarehouses.value = false
   }
 }
 
@@ -46,13 +45,13 @@ onUnmounted(() => controller.abort())
       :label="t('车辆')"
       :keyword-label="t('车牌号')"
       :columns="columns"
-      :warehouses="systemAdmin ? warehouses : undefined"
+      :warehouses="isSystemAdmin ? warehouses : undefined"
       :fetch-page="listVehicles"
     >
       <template #create="{ disabled, saved, failed }">
         <VehicleDialog
           :warehouses="warehouses"
-          :disabled="disabled || (systemAdmin && !warehouses.length)"
+          :disabled="disabled || (isSystemAdmin && !warehouses.length)"
           @saved="saved"
           @failed="failed"
         />
@@ -60,7 +59,7 @@ onUnmounted(() => controller.abort())
       <template #warning>
         <FeedbackNotice v-if="warehouseError" variant="destructive" :message="warehouseError" />
         <FeedbackNotice
-          v-else-if="systemAdmin && !warehouseLoading && !warehouses.length"
+          v-else-if="isSystemAdmin && !loadingWarehouses && !warehouses.length"
           variant="warning"
           :message="t('请先建立仓库，再新增车辆。')"
         />

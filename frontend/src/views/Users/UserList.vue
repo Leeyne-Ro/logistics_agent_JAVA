@@ -10,15 +10,14 @@ import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import AdminLayout from '@/components/layout/AdminLayout.vue'
 import FeedbackNotice from '@/components/common/FeedbackNotice.vue'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { TableCell } from '@/components/ui/table'
 import UserDialog from '@/components/users/UserDialog.vue'
 
 const columns = ['用户编号', '用户名', '姓名', '手机号', '角色', '所属仓库', '状态', '操作']
-const systemAdmin = computed(() => currentUser.value?.role === 'system_admin')
+const isSystemAdmin = computed(() => currentUser.value?.role === 'system_admin')
 const roles = computed(() =>
   (Object.keys(roleLabels) as Role[]).filter(
-    (role) => systemAdmin.value || role !== 'system_admin',
+    (role) => isSystemAdmin.value || role !== 'system_admin',
   ),
 )
 const warehouses = ref<Warehouse[]>([])
@@ -27,7 +26,7 @@ const warehouseError = ref('')
 const controller = new AbortController()
 
 async function loadWarehouses() {
-  if (!systemAdmin.value || loadingWarehouses.value) return
+  if (!isSystemAdmin.value || loadingWarehouses.value) return
   loadingWarehouses.value = true
   warehouseError.value = ''
   try {
@@ -51,7 +50,7 @@ onUnmounted(() => controller.abort())
       :label="t('用户')"
       :keyword-label="t('用户名、姓名或手机号')"
       :columns="columns"
-      :warehouses="systemAdmin ? warehouses : undefined"
+      :warehouses="isSystemAdmin ? warehouses : undefined"
       :roles="roles"
       :fetch-page="listUsers"
     >

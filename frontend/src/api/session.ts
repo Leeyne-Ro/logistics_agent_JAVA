@@ -40,7 +40,7 @@ function requireSignIn(message: string) {
 
 export function syncCurrentUser(account: User) {
   if (account.id !== user.value?.id) return
-  // The backend invalidates the existing session when the login name changes.
+  // 后端会在用户名变更后注销会话，前端同步回到登录状态。
   if (account.username === user.value.username) user.value = account
   else requireSignIn('用户名已更新，请使用新用户名重新登录。')
 }

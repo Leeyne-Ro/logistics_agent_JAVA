@@ -2,6 +2,7 @@
 import { t } from '@/i18n'
 import { onMounted, onUnmounted, reactive, ref, shallowRef } from 'vue'
 import { errorMessage } from '@/api/client'
+import type { PageResponse } from '@/api/pagination'
 import { roleLabels, type Role } from '@/api/session'
 import type { Warehouse } from '@/api/warehouses'
 import EmptyTableRow from '@/components/common/EmptyTableRow.vue'
@@ -21,8 +22,15 @@ import {
 } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHeader, TableRow } from '@/components/ui/table'
 
-type Query = { page: number; keyword: string; enabled?: boolean; warehouseId?: number; role?: Role }
-type Actions = {
+interface ManagementQuery {
+  page: number
+  keyword: string
+  enabled?: boolean
+  warehouseId?: number
+  role?: Role
+}
+
+interface RowActions {
   disabled: boolean
   saved: (message: string, created: boolean) => void
   failed: (message: string) => void
@@ -35,26 +43,18 @@ const props = defineProps<{
   columns: string[]
   warehouses?: Warehouse[]
   roles?: Role[]
-  fetchPage: (
-    query: Query,
-    signal: AbortSignal,
-  ) => Promise<{
-    records: T[]
-    total: number
-    page: number
-    totalPages: number
-  }>
+  fetchPage: (query: ManagementQuery, signal: AbortSignal) => Promise<PageResponse<T>>
 }>()
 
 defineSlots<{
-  create: (actions: Actions) => unknown
-  row: (actions: Actions & { item: T }) => unknown
+  create: (actions: RowActions) => unknown
+  row: (actions: RowActions & { item: T }) => unknown
   warning?: () => unknown
 }>()
 
-const defaults = { keyword: '', status: 'all', warehouse: 'all', role: 'all' as Role | 'all' }
-const filters = reactive({ ...defaults })
-const appliedFilters = ref({ ...defaults })
+const defaultFilters = { keyword: '', status: 'all', warehouse: 'all', role: 'all' as Role | 'all' }
+const filters = reactive({ ...defaultFilters })
+const appliedFilters = ref({ ...defaultFilters })
 const records = shallowRef<T[]>([])
 const currentPage = ref(1)
 const totalPages = ref(0)
@@ -106,7 +106,7 @@ function search() {
 }
 
 function reset() {
-  Object.assign(filters, defaults)
+  Object.assign(filters, defaultFilters)
   search()
 }
 

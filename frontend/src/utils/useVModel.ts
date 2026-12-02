@@ -1,7 +1,7 @@
 import { computed, ref, watch } from 'vue'
 import type { Ref } from 'vue'
 
-/** Minimal v-model helper (works whether or not the parent passes the prop). */
+// 未传入绑定值时使用本地状态，父组件更新后以传入值为准。
 export function useVModel<P extends Record<string, any>, K extends keyof P & string>(
   props: P,
   key: K,

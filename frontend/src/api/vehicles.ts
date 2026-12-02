@@ -1,4 +1,12 @@
 import { sessionRequest } from './session'
+import type { PageResponse } from './pagination'
+
+interface VehicleQuery {
+  page: number
+  keyword: string
+  enabled?: boolean
+  warehouseId?: number
+}
 
 export interface VehicleValues {
   plateNumber: string
@@ -17,27 +25,14 @@ export interface Vehicle extends VehicleValues {
 }
 
 export function listVehicles(
-  {
-    page,
-    keyword,
-    enabled,
-    warehouseId,
-  }: {
-    page: number
-    keyword: string
-    enabled?: boolean
-    warehouseId?: number
-  },
+  { page, keyword, enabled, warehouseId }: VehicleQuery,
   signal: AbortSignal,
 ) {
   const params = new URLSearchParams({ page: String(page), size: '15' })
   if (keyword) params.set('plateNumber', keyword)
   if (enabled !== undefined) params.set('enabled', String(enabled))
   if (warehouseId !== undefined) params.set('warehouseId', String(warehouseId))
-  return sessionRequest<{ records: Vehicle[]; total: number; page: number; totalPages: number }>(
-    `/vehicles?${params}`,
-    { signal },
-  )
+  return sessionRequest<PageResponse<Vehicle>>(`/vehicles?${params}`, { signal })
 }
 
 export function createVehicle(body: VehicleValues & { warehouseId?: number }) {

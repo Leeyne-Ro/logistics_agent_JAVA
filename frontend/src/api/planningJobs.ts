@@ -1,6 +1,7 @@
 import { sessionRequest } from './session'
 import { ApiError } from './client'
 import type { DeliveryTask } from './tasks'
+import type { PageResponse } from './pagination'
 
 export type PlanningStatus = 'queued' | 'running' | 'succeeded' | 'failed'
 
@@ -93,10 +94,7 @@ export function submitPlanningJob(body: PlanningSubmitRequest, signal: AbortSign
 }
 
 export function listPlanningJobs(page: number, signal: AbortSignal) {
-  return sessionRequest<{ records: PlanningJob[]; total: number; totalPages: number }>(
-    `/planning-jobs?page=${page}`,
-    { signal },
-  )
+  return sessionRequest<PageResponse<PlanningJob>>(`/planning-jobs?page=${page}`, { signal })
 }
 
 export function getPlanningJobResult(jobId: number, signal: AbortSignal) {
@@ -127,7 +125,7 @@ export async function adoptAndRemovePlanningJob(jobId: number, signal: AbortSign
     await deletePlanningJob(jobId, signal)
   } catch (error) {
     if (signal.aborted) throw error
-    // Another request may already have removed the same source record.
+    // 规划记录可能已被其他请求删除，此时仍按采用成功处理。
     if (!(error instanceof ApiError && error.code === 'PLANNING_JOB_NOT_FOUND')) {
       return { ...adopted, removalError: error }
     }

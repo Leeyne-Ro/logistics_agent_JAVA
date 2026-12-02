@@ -4,6 +4,7 @@ import { english } from './en'
 export type Locale = 'zh-CN' | 'en'
 
 const storageKey = 'logistics.locale'
+
 function savedLocale(): Locale {
   try {
     return window.localStorage.getItem(storageKey) === 'en' ? 'en' : 'zh-CN'
@@ -20,7 +21,7 @@ export function setLocale(value: Locale) {
   try {
     window.localStorage.setItem(storageKey, value)
   } catch {
-    // The current tab can still use the selected language.
+    // 存储不可用时，本次会话仍使用所选语言。
   }
 }
 

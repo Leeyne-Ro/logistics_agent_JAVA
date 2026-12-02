@@ -1,4 +1,11 @@
 import { sessionRequest } from './session'
+import type { PageResponse } from './pagination'
+
+interface StoreQuery {
+  page: number
+  keyword: string
+  enabled?: boolean
+}
 
 export interface StoreValues {
   name: string
@@ -18,17 +25,11 @@ export interface Store extends StoreValues {
   version: number
 }
 
-export function listStores(
-  { page, keyword, enabled }: { page: number; keyword: string; enabled?: boolean },
-  signal: AbortSignal,
-) {
+export function listStores({ page, keyword, enabled }: StoreQuery, signal: AbortSignal) {
   const params = new URLSearchParams({ page: String(page), size: '15' })
   if (keyword) params.set('name', keyword)
   if (enabled !== undefined) params.set('enabled', String(enabled))
-  return sessionRequest<{ records: Store[]; total: number; page: number; totalPages: number }>(
-    `/stores?${params}`,
-    { signal },
-  )
+  return sessionRequest<PageResponse<Store>>(`/stores?${params}`, { signal })
 }
 
 export function createStore(body: StoreValues) {

@@ -32,7 +32,7 @@ const onSubmit = handleSubmit(async ({ username, password }) => {
   submitError.value = ''
   try {
     await signIn({ username: username.trim(), password })
-    // The route guard accepts the requested destination only if the new account can open it.
+    // 登录后重新进入守卫，由守卫校验目标页面的访问权限。
     await router.replace({ name: 'Signin', query: route.query, force: true })
   } catch (error) {
     submitError.value = errorMessage(error, t('登录失败，请稍后重试。'))

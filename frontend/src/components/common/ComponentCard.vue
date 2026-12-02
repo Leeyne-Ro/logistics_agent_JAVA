@@ -5,7 +5,6 @@
       className,
     ]"
   >
-    <!-- Card Header -->
     <div
       class="px-6 py-5"
       :class="{ 'flex flex-wrap items-center justify-between gap-3': $slots['header-actions'] }"
@@ -21,7 +20,6 @@
       <slot name="header-actions" />
     </div>
 
-    <!-- Card Body -->
     <div class="p-4 border-t border-gray-100 dark:border-gray-800 sm:p-6">
       <div class="space-y-6">
         <slot></slot>

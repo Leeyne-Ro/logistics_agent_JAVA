@@ -37,7 +37,7 @@ export async function apiRequest<T>(
 ): Promise<T> {
   const headers = new Headers({ Accept: 'application/json', 'Accept-Language': locale.value })
   if (method !== 'GET') {
-    // Spring Security replaces the CSRF token after authentication.
+    // 登录后 CSRF 令牌会轮换，写请求前重新获取，避免使用旧令牌。
     const csrf = await apiRequest<CsrfToken>('/auth/csrf', { signal })
     headers.set(csrf.headerName, csrf.token)
   }

@@ -21,7 +21,7 @@ const props = withDefaults(
 const attrs = useAttrs()
 const { isMobile, state, openMobile, setOpenMobile, isHovered, setIsHovered } = useSidebar()
 
-// When hovered on collapsed desktop sidebar, temporarily act as expanded
+// 桌面端折叠后悬停展开，不改写用户保存的折叠状态。
 const effectiveState = computed(() =>
   !isMobile.value && isHovered.value && state.value === 'collapsed' ? 'expanded' : state.value,
 )
@@ -30,7 +30,6 @@ const isFloatingOrInset = computed(() => props.variant === 'floating' || props.v
 </script>
 
 <template>
-  <!-- collapsible="none" -->
   <div
     v-if="collapsible === 'none'"
     data-slot="sidebar"
@@ -44,7 +43,6 @@ const isFloatingOrInset = computed(() => props.variant === 'floating' || props.v
     <slot />
   </div>
 
-  <!-- Mobile: sheet -->
   <Teleport v-else-if="isMobile" to="body">
     <Transition
       enter-active-class="transition-opacity duration-200"
@@ -97,7 +95,6 @@ const isFloatingOrInset = computed(() => props.variant === 'floating' || props.v
     </Transition>
   </Teleport>
 
-  <!-- Desktop -->
   <div
     v-else
     class="group/sidebar peer hidden xl:block"
@@ -107,7 +104,7 @@ const isFloatingOrInset = computed(() => props.variant === 'floating' || props.v
     :data-side="side"
     data-slot="sidebar"
   >
-    <!-- This is what handles the sidebar gap on desktop -->
+    <!-- 为固定定位的侧栏预留宽度，避免正文被遮挡。 -->
     <div
       data-slot="sidebar-gap"
       :class="[
@@ -125,7 +122,6 @@ const isFloatingOrInset = computed(() => props.variant === 'floating' || props.v
       :class="
         cn(
           'fixed inset-y-0 z-50 hidden h-svh w-(--sidebar-width) transition-[inset,width] duration-300 ease-in-out data-[side=left]:start-0 data-[side=left]:group-data-[collapsible=offcanvas]/sidebar:-start-(--sidebar-width) data-[side=right]:end-0 data-[side=right]:group-data-[collapsible=offcanvas]/sidebar:-end-(--sidebar-width) xl:flex',
-          // Adjust the padding for floating and inset variants.
           isFloatingOrInset
             ? 'p-2 group-data-[collapsible=icon]/sidebar:w-[calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]'
             : 'border-gray-200 group-data-[collapsible=icon]/sidebar:w-(--sidebar-width-icon) group-data-[side=left]/sidebar:border-e group-data-[side=right]/sidebar:border-s dark:border-gray-800',

@@ -1,6 +1,7 @@
 import { sessionRequest } from './session'
 import type { PlanningRoute, RouteMapData, RouteStatus } from './planningJobs'
 import type { DeliveryTask } from './tasks'
+import type { PageResponse } from './pagination'
 
 export const batchStatuses = {
   pending_departure: { label: '待出发', color: 'warning' },
@@ -31,7 +32,7 @@ export interface BatchQuery {
   status?: BatchStatus
 }
 
-// Snapshot fields are decoded JSON objects in the read API, never live resource lookups.
+// 批次读取采用时的快照，不随车辆、司机或任务资料更新。
 export interface BatchRoute {
   id: number
   status: RouteStatus
@@ -65,13 +66,7 @@ export function listDispatchBatches(query: BatchQuery, signal: AbortSignal) {
   if (query.warehouseId !== undefined) params.set('warehouseId', String(query.warehouseId))
   if (query.businessDate) params.set('businessDate', query.businessDate)
   if (query.status) params.set('status', query.status)
-  return sessionRequest<{
-    records: DispatchBatch[]
-    page: number
-    size: number
-    total: number
-    totalPages: number
-  }>(`/dispatch-batches?${params}`, { signal })
+  return sessionRequest<PageResponse<DispatchBatch>>(`/dispatch-batches?${params}`, { signal })
 }
 
 export function getDispatchBatch(batchId: number, signal: AbortSignal) {

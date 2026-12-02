@@ -1,6 +1,6 @@
 import type { LocationQuery } from 'vue-router'
 
-// Keep list navigation context without reopening the planning-history drawer.
+// 返回列表时保留筛选和页码，不恢复规划历史抽屉的打开状态。
 export function batchListQuery(query: LocationQuery) {
   return Object.fromEntries(
     ['page', 'warehouseId', 'businessDate', 'status'].flatMap((key) =>

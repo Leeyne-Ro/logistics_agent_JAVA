@@ -1,4 +1,5 @@
 import { sessionRequest } from './session'
+import { fetchAllPages, type PageResponse } from './pagination'
 import type { Warehouse } from './warehouses'
 
 export { listAllWarehouses as listTaskWarehouses } from './warehouses'
@@ -39,13 +40,6 @@ export interface DeliveryTask {
   cancelledByName: string | null
   cancelledAt: string | null
   version: number
-}
-
-interface Page<T> {
-  records: T[]
-  total: number
-  page: number
-  totalPages: number
 }
 
 export type WarehouseOption = Pick<Warehouse, 'id' | 'displayCode' | 'name' | 'enabled'>
@@ -90,19 +84,15 @@ export function listTasks(
   if (businessDate) params.set('businessDate', businessDate)
   if (status) params.set('status', status)
   if (warehouseId !== undefined) params.set('warehouseId', String(warehouseId))
-  return sessionRequest<Page<DeliveryTask>>(`/tasks?${params}`, { signal })
+  return sessionRequest<PageResponse<DeliveryTask>>(`/tasks?${params}`, { signal })
 }
 
-export async function listTaskStores(signal: AbortSignal) {
-  const options: StoreOption[] = []
-  for (let page = 1; ; page++) {
-    const result = await sessionRequest<Page<StoreOption>>(
-      `/tasks/store-options?page=${page}&size=100`,
-      { signal },
-    )
-    options.push(...result.records)
-    if (page >= result.totalPages || result.records.length === 0) return options
-  }
+export function listTaskStores(signal: AbortSignal) {
+  return fetchAllPages((page) =>
+    sessionRequest<PageResponse<StoreOption>>(`/tasks/store-options?page=${page}&size=100`, {
+      signal,
+    }),
+  )
 }
 
 export function createTask(body: TaskCreateValues) {
