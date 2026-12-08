@@ -24,7 +24,7 @@ const route = useRoute()
 const router = useRouter()
 
 const { values, errorOf, touch, handleSubmit, isSubmitting } = useFormValidation<SignInFormData>(
-  { username: '', password: '' },
+  { username: 'admin', password: '123456' },
   validateSignIn,
 )
 
